@@ -1,5 +1,10 @@
 //go:build go1.21
 
+/*
+ * Copyright 2026 Example Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 package clean
 
 // Why: the payment provider refuses more than 100 items in one request.

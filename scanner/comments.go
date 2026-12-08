@@ -11,7 +11,7 @@ import (
 
 var (
 	toolComment = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
-	toolBlock   = regexp.MustCompile(`^(//|/\*+) ?(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:)`)
+	toolBlock   = regexp.MustCompile(`^(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:)`)
 	whyComment  = regexp.MustCompile(`^(//|/\*+) ?Why: \S`)
 	issueNumber = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
 	hunkHeader  = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
@@ -109,8 +109,17 @@ func commentBlocks(src string) []commentBlock {
 	return blocks
 }
 
+func firstText(lines []string) string {
+	for _, l := range lines {
+		if text := strings.TrimLeft(l, "/* "); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
 func slop(lines []string) string {
-	if toolBlock.MatchString(lines[0]) {
+	if toolBlock.MatchString(firstText(lines)) {
 		return ""
 	}
 	var prose []string
