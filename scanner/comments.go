@@ -19,8 +19,8 @@ var (
 const everyLine = 0
 
 type commentBlock struct {
-	start int
 	lines []string
+	start int
 }
 
 func (c commentBlock) touched(changed map[int]bool) bool {
@@ -45,7 +45,7 @@ func commentProblems(b *Baseline, base string) ([]string, error) {
 		return []string{"comment check: this branch has no merge base with " + base + "; fetch the full history with git fetch --unshallow origin"}, nil
 	}
 	rules := b.Files
-	if err := rules.compile(); err != nil {
+	if err = rules.compile(); err != nil {
 		return nil, err
 	}
 	files, err := listFiles(&rules, b.Languages)
@@ -73,6 +73,7 @@ func fileSlop(path string, changed map[int]bool) ([]string, error) {
 	if len(changed) == 0 {
 		return nil, nil
 	}
+	//nolint:gosec // path is a file that git lists in this repository
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -139,7 +140,9 @@ func changedLines(from string) (map[string]map[int]bool, error) {
 			lines = map[int]bool{}
 			changed[name] = lines
 		} else if m := hunkHeader.FindStringSubmatch(l); m != nil && lines != nil {
-			addHunk(lines, m[1], m[2])
+			if err = addHunk(lines, m[1], m[2]); err != nil {
+				return nil, err
+			}
 		}
 	}
 	untracked, err := exec.Command("git", "ls-files", "-z", "--others", "--exclude-standard").Output()
@@ -152,13 +155,17 @@ func changedLines(from string) (map[string]map[int]bool, error) {
 	return changed, nil
 }
 
-func addHunk(lines map[int]bool, start, count string) {
-	first, _ := strconv.Atoi(start)
+func addHunk(lines map[int]bool, start, count string) error {
+	first, err := strconv.Atoi(start)
 	n := 1
-	if count != "" {
-		n, _ = strconv.Atoi(count)
+	if err == nil && count != "" {
+		n, err = strconv.Atoi(count)
+	}
+	if err != nil {
+		return fmt.Errorf("git diff gave a bad hunk header: %w", err)
 	}
 	for i := range n {
 		lines[first+i] = true
 	}
+	return nil
 }
