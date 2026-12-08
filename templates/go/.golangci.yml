@@ -40,6 +40,13 @@ linters:
       require-explanation: true
       require-specific: true
       allow-unused: false
+  exclusions:
+    rules:
+      # The backend and frontend skills forbid comments, also doc comments, so
+      # revive must not ask for them.
+      - linters:
+          - revive
+        text: "^(exported|package-comments): "
 
 formatters:
   enable:

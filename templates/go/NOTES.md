@@ -26,7 +26,7 @@ Coordinator run `run_32e0c356477b`. These notes cover integration PR #20, aspect
 ### Rules that were too loose
 
 - **errcheck `check-blank: false`.** A full discard `_ = f()` is allowed. Consider `check-blank: true` in the template, with `//nolint:errcheck // <reason>` for a deliberate discard.
-- **revive, gocritic and staticcheck use their default rule sets.** The template can enable more revive rules and the gocritic `diagnostic` and `performance` tags.
+- **revive, gocritic and staticcheck use their default rule sets.** One exception: revive does not report `exported` and `package-comments`, because the backend and frontend skills forbid doc comments and the comment check fails on them. The template can enable more revive rules and the gocritic `diagnostic` and `performance` tags.
 - **deadcode exits 0 when it finds unreachable code.** The Makefile target must fail when the output is not empty (fixed in #21). Copy that wrapper into the template.
 - **benchstat `geomean` row.** A parser that reads every `+N%` row fails on the summary row. Skip `geomean` and check p for each benchmark (fixed in #21).
 - **Benchmark dates.** A fixed date in a benchmark goes out of a retention window, and the benchmark then measures nothing. Use dates relative to `time.Now()`, and fail the setup when it creates fewer lines than expected (fixed in #21).

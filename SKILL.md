@@ -17,7 +17,7 @@ The strict checks are automatic checks of a repository's code. `make check` runs
 | Linters | A lint or type error, or a suppression with no reason. |
 | Architecture rules | An import that the repository's own rules forbid. |
 | Size and complexity (smell check) | A function, file or package that grew past its limit or its cap. |
-| Comments (smell check) | A comment in a new or changed Go or TypeScript line, other than one `// Why: ` line or a tool line such as a build tag or a lint directive. The backend and frontend skills hold the rule. |
+| Comments (smell check) | A comment in a new or changed Go or TypeScript line, other than one comment line that starts with `Why: ` or a tool line such as a build tag or a lint directive. The backend and frontend skills hold the rule. |
 | Speed (`make bench-check`, not part of `make check`) | A benchmark more than 10% slower than the merge base. The Go gate also needs p < 0.05. |
 | Dead code | Code that nothing reaches. |
 | Coverage | Test coverage below the floor that the repository records. |

@@ -1,7 +1,3 @@
-// The validation rules of the speed gate. They live apart from the entry
-// script, so the tests can cover them without running the benchmark.
-
-// parseRuns reads BENCH_RUNS and rejects anything that is not a positive integer.
 export function parseRuns(value: string | undefined): number {
   const runs = Number(value ?? "3");
   if (!Number.isInteger(runs) || runs <= 0) {
@@ -10,7 +6,6 @@ export function parseRuns(value: string | undefined): number {
   return runs;
 }
 
-// missingResults names each side that gave no benchmark result.
 export function missingResults(
   head: Map<string, number>,
   base: Map<string, number>,

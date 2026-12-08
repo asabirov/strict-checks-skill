@@ -1,11 +1,4 @@
-// The speed gate. It runs the main-path benchmark on the merge base and on
-// the head, on this machine, in one session, so machine noise hits both sides
-// alike. It fails when the head is more than 10% slower than the base.
-//
-// Noise: each side runs BENCH_RUNS times and the gate compares the lowest
-// mean latency of each benchmark. Noise only makes a run slower, never faster,
-// so the lowest run is the one least affected by it. The 10% bar sits far
-// above the run-to-run spread that vitest reports for one run.
+// Why: machine noise only makes a run slower, so the lowest of BENCH_RUNS means is the truest one.
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
@@ -41,7 +34,6 @@ function read(cwd: string, args: string[]): string {
   return execFileSync(command, args.slice(1), { cwd, encoding: "utf8" });
 }
 
-// reportMeans returns the lowest mean latency, in milliseconds, per benchmark.
 function reportMeans(path: string): Map<string, number> {
   const report = JSON.parse(readFileSync(path, "utf8")) as JsonReport;
   const means = new Map<string, number>();
@@ -59,7 +51,6 @@ function reportMeans(path: string): Map<string, number> {
   return means;
 }
 
-// measure runs the benchmark in dir and keeps the lowest mean per benchmark.
 function measure(
   runs: number,
   dir: string,
@@ -104,8 +95,7 @@ function main(): void {
   try {
     run("git", ["worktree", "add", "--detach", baseDir, base]);
     added = true;
-    // The benchmark lives on the head, so it runs on both sides with the same
-    // harness; the code under it is the base's.
+    // Why: the benchmark lives on the head, and both sides must run the same harness.
     cpSync(join(root, "bench"), join(baseDir, "bench"), { recursive: true });
     symlinkSync(
       join(root, "node_modules"),

@@ -11,7 +11,7 @@ import (
 
 var (
 	toolComment = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
-	whyComment  = regexp.MustCompile(`^// Why: \S`)
+	whyComment  = regexp.MustCompile(`^(//|/\*+) ?Why: \S`)
 	issueNumber = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
 	hunkHeader  = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 )
@@ -120,9 +120,9 @@ func slop(lines []string) string {
 	}
 	switch {
 	case len(prose) > 1:
-		return fmt.Sprintf("%d comment lines; rename or split the code, or keep one line that starts with \"// Why: \"", len(prose))
+		return fmt.Sprintf("%d comment lines; rename or split the code, or keep one comment line that starts with \"Why: \"", len(prose))
 	case len(prose) == 1 && !whyComment.MatchString(prose[0]):
-		return "a comment that says what the code does; rename or split the code, or start the line with \"// Why: \""
+		return "a comment that says what the code does; rename or split the code, or start the comment with \"Why: \""
 	}
 	return ""
 }
