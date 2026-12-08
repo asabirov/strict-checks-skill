@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — 2026-12-08
+
+### Added
+
+- **Comment check.** The smell check fails on a comment in a new or changed Go or TypeScript line. One line that starts with `// Why: ` passes. Build tags, lint directives, generated-file headers and licence headers pass too. A comment with an issue number fails. Old comments do not fail until their lines change. The backend and frontend skills give the rule. ([PR](PRLINK))
+  Action: Move the strict-checks pin in your Makefile to v0.5.0. Then remove or rewrite each comment that the check names.
+
 ## 0.4.0 — 2026-12-02
 
 ### Added

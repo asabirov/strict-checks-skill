@@ -140,6 +140,11 @@ smoke:
 	mv .smells.candidate.json .smells.json && git add -A && \
 	git -c user.name=smoke -c user.email=smoke@users.noreply.github.com commit -qm fixture && \
 	git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && \
+	"$(CURDIR)/bin/smells" check && \
+	cp -R "$(CURDIR)/scanner/testdata/comments/slop" slop && mv slop/slop.ts web/ && \
+	if "$(CURDIR)/bin/smells" check 2>"$$dir/slop.txt"; then echo "the smell check passed on comment slop" >&2; exit 1; fi && \
+	test "$$(grep -c '^smell: comment slop at ' "$$dir/slop.txt")" = 6 || { cat "$$dir/slop.txt" >&2; exit 1; } && \
+	rm -rf slop web/slop.ts && cp -R "$(CURDIR)/scanner/testdata/comments/clean" clean && mv clean/clean.ts web/ && \
 	"$(CURDIR)/bin/smells" check
 
 # The Go template's speed-gate self-test. It proves that the copied bench-check.sh,

@@ -9,7 +9,7 @@ Coordinator run `run_32e0c356477b`. These notes cover integration PR #20, aspect
 | `Makefile` | all | Pinned version of every tool, the `check`, `bench-check` and `bench-check-test` targets, and `COVERAGE_FLOOR := 59` (measured 59.0%, 332/563 statements) |
 | `.golangci.yml` | golangci-lint v2.15.0 | `default: none` plus depguard, errcheck, errorlint, exhaustive, gocritic, gosec, govet (`enable-all`), nolintlint, revive and staticcheck. Formatters: gofumpt and gci |
 | `.go-arch-lint.yml` | go-arch-lint v1.19.3 | The layers and the allowed links |
-| `.smells.json` | strict-checks v0.4.0 | Budgets: complexity 15, function 80 lines, file 500 lines, fan-out 8, no cycles, no duplicates. No per-function caps |
+| `.smells.json` | strict-checks v0.5.0 | Budgets: complexity 15, function 80 lines, file 500 lines, fan-out 8, no cycles, no duplicates. No per-function caps |
 | `scripts/bench-check.sh`, `scripts/benchcheck-lib.sh`, `scripts/bench-check-test.sh` | benchstat `v0.0.0-20261117185222-4febdb082b2c` | Compares the merge base with HEAD. It rejects a removed benchmark and an incomplete sec/op comparison. Copy all three scripts and run `make bench-check-test`. |
 | `logger_benchmark_test.go` | Go testing | `BenchmarkLogFileAppend` (write) and `BenchmarkLogFileMergeAppend` (read, scan and dedupe) |
 | `.github/workflows/tests.yml` | CI | Runs `make check` and `make bench-check`. Actions pinned by SHA, least `permissions:`, `skills@1.9.1` |

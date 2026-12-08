@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      # v0.4.0 is not released yet. After the release, set this to the commit
-      # that `git ls-remote https://github.com/asabirov/strict-checks-skill refs/tags/v0.4.0` prints.
-      STRICT_CHECKS_COMMIT: REPLACE_WITH_v0.4.0_COMMIT
+      # v0.5.0 is not released yet. After the release, set this to the commit
+      # that `git ls-remote https://github.com/asabirov/strict-checks-skill refs/tags/v0.5.0` prints.
+      STRICT_CHECKS_COMMIT: REPLACE_WITH_v0.5.0_COMMIT
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -37,10 +37,10 @@ jobs:
           cache: true
 
       - name: Install the strict-checks skill
-        # v0.4.0, pinned to its full commit
+        # v0.5.0, pinned to its full commit
         run: |
-          if [ "$STRICT_CHECKS_COMMIT" = "REPLACE_WITH_v0.4.0_COMMIT" ]; then
-            echo "STRICT_CHECKS_COMMIT is a placeholder. Set it to the v0.4.0 commit: git ls-remote https://github.com/asabirov/strict-checks-skill refs/tags/v0.4.0" >&2
+          if [ "$STRICT_CHECKS_COMMIT" = "REPLACE_WITH_v0.5.0_COMMIT" ]; then
+            echo "STRICT_CHECKS_COMMIT is a placeholder. Set it to the v0.5.0 commit: git ls-remote https://github.com/asabirov/strict-checks-skill refs/tags/v0.5.0" >&2
             exit 1
           fi
           mkdir -p ~/.agents/skills

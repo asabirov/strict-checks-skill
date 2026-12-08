@@ -1,8 +1,8 @@
 ---
 name: strict-checks
-description: Add, run and tune the strict checks of a Go or TypeScript repository. One `make check` runs the linters, architecture rules, size and complexity limits (the smell check), dead code, coverage, vulnerable dependencies, secrets and workflow safety, and `make bench-check` guards speed. Use when asked to add strict checks to a repository, run or fix `make check` or a smell check, set or lower smell limits, tune a rule that is too strict or too loose, review a pull request for code growth, or survey an unfamiliar repository. Not for the rules of back-end or front-end code. The backend skill has the database checks, and the frontend skill has the UI checks.
+description: Add, run and tune the strict checks of a Go or TypeScript repository. One `make check` runs the linters, architecture rules, size and complexity limits and comment slop (the smell check), dead code, coverage, vulnerable dependencies, secrets and workflow safety, and `make bench-check` guards speed. Use when asked to add strict checks to a repository, run or fix `make check` or a smell check, set or lower smell limits, tune a rule that is too strict or too loose, review a pull request for code growth, or survey an unfamiliar repository. Not for the rules of back-end or front-end code. The backend skill has the database checks, and the frontend skill has the UI checks.
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Strict checks
@@ -17,6 +17,7 @@ The strict checks are automatic checks of a repository's code. `make check` runs
 | Linters | A lint or type error, or a suppression with no reason. |
 | Architecture rules | An import that the repository's own rules forbid. |
 | Size and complexity (smell check) | A function, file or package that grew past its limit or its cap. |
+| Comments (smell check) | A comment in a new or changed Go or TypeScript line, other than one `// Why: ` line or a tool line such as a build tag or a lint directive. The backend and frontend skills hold the rule. |
 | Speed (`make bench-check`, not part of `make check`) | A benchmark more than 10% slower than the merge base. The Go gate also needs p < 0.05. |
 | Dead code | Code that nothing reaches. |
 | Coverage | Test coverage below the floor that the repository records. |

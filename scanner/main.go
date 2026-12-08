@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -104,8 +105,13 @@ func check() (problems, notes []string, err error) {
 		return nil, nil, err
 	}
 	problems, notes = compare(b, s)
-	_, looser, note := guard(b, s, defaultBranch())
-	return append(problems, looser...), append(notes, note...), nil
+	base := defaultBranch()
+	_, looser, note := guard(b, s, base)
+	slop, err := commentProblems(b, base)
+	if err != nil {
+		return nil, nil, err
+	}
+	return slices.Concat(problems, looser, slop), append(notes, note...), nil
 }
 
 func writeJSON(w io.Writer, v any) error {

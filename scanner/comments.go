@@ -1,0 +1,164 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var (
+	toolComment = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
+	whyComment  = regexp.MustCompile(`^// Why: \S`)
+	issueNumber = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
+	hunkHeader  = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
+)
+
+const everyLine = 0
+
+type commentBlock struct {
+	start int
+	lines []string
+}
+
+func (c commentBlock) touched(changed map[int]bool) bool {
+	if changed[everyLine] {
+		return true
+	}
+	for i := range c.lines {
+		if changed[c.start+i] {
+			return true
+		}
+	}
+	return false
+}
+
+func commentProblems(b *Baseline, base string) ([]string, error) {
+	if base == "" {
+		return nil, nil
+	}
+	//nolint:gosec // git merge-base only reads history for the default branch that git names
+	from, err := exec.Command("git", "merge-base", "HEAD", base).Output()
+	if err != nil {
+		return []string{"comment check: this branch has no merge base with " + base + "; fetch the full history with git fetch --unshallow origin"}, nil
+	}
+	rules := b.Files
+	if err := rules.compile(); err != nil {
+		return nil, err
+	}
+	files, err := listFiles(&rules, b.Languages)
+	if err != nil {
+		return nil, err
+	}
+	changed, err := changedLines(strings.TrimSpace(string(from)))
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	for _, lang := range sortedKeys(files) {
+		for _, p := range files[lang] {
+			found, err := fileSlop(p, changed[p])
+			if err != nil {
+				return nil, err
+			}
+			problems = append(problems, found...)
+		}
+	}
+	return problems, nil
+}
+
+func fileSlop(path string, changed map[int]bool) ([]string, error) {
+	if len(changed) == 0 {
+		return nil, nil
+	}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	for _, c := range commentBlocks(string(src)) {
+		if reason := slop(c.lines); reason != "" && c.touched(changed) {
+			problems = append(problems, fmt.Sprintf("comment slop at %s:%d: %s", path, c.start, reason))
+		}
+	}
+	return problems, nil
+}
+
+func commentBlocks(src string) []commentBlock {
+	var blocks []commentBlock
+	inside := false
+	for i, line := range strings.Split(src, "\n") {
+		text := strings.TrimSpace(line)
+		opens := strings.HasPrefix(text, "/*")
+		if !inside && !opens && !strings.HasPrefix(text, "//") {
+			continue
+		}
+		if opens || inside {
+			inside = !strings.Contains(text, "*/")
+		}
+		if n := len(blocks); n > 0 && blocks[n-1].start+len(blocks[n-1].lines) == i+1 {
+			blocks[n-1].lines = append(blocks[n-1].lines, text)
+		} else {
+			blocks = append(blocks, commentBlock{start: i + 1, lines: []string{text}})
+		}
+	}
+	return blocks
+}
+
+func slop(lines []string) string {
+	var prose []string
+	for _, l := range lines {
+		if issueNumber.MatchString(l) {
+			return "an issue number; put it in the commit message"
+		}
+		if !toolComment.MatchString(l) {
+			prose = append(prose, l)
+		}
+	}
+	switch {
+	case len(prose) > 1:
+		return fmt.Sprintf("%d comment lines; rename or split the code, or keep one line that starts with \"// Why: \"", len(prose))
+	case len(prose) == 1 && !whyComment.MatchString(prose[0]):
+		return "a comment that says what the code does; rename or split the code, or start the line with \"// Why: \""
+	}
+	return ""
+}
+
+func changedLines(from string) (map[string]map[int]bool, error) {
+	//nolint:gosec // git diff only reads the changes since a merge base that git computed
+	out, err := exec.Command("git", "-c", "core.quotePath=false", "diff", "-U0", "-M", "--no-color", "--no-ext-diff", from).Output()
+	if err != nil {
+		return nil, fmt.Errorf("git diff: %w", err)
+	}
+	changed := map[string]map[int]bool{}
+	var lines map[int]bool
+	for _, l := range strings.Split(string(out), "\n") {
+		if name, ok := strings.CutPrefix(l, "+++ b/"); ok {
+			lines = map[int]bool{}
+			changed[name] = lines
+		} else if m := hunkHeader.FindStringSubmatch(l); m != nil && lines != nil {
+			addHunk(lines, m[1], m[2])
+		}
+	}
+	untracked, err := exec.Command("git", "ls-files", "-z", "--others", "--exclude-standard").Output()
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files: %w", err)
+	}
+	for _, name := range strings.Split(string(untracked), "\x00") {
+		changed[name] = map[int]bool{everyLine: true}
+	}
+	return changed, nil
+}
+
+func addHunk(lines map[int]bool, start, count string) {
+	first, _ := strconv.Atoi(start)
+	n := 1
+	if count != "" {
+		n, _ = strconv.Atoi(count)
+	}
+	for i := range n {
+		lines[first+i] = true
+	}
+}
