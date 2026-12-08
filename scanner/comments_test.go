@@ -95,3 +95,13 @@ func TestNoMergeBaseIsAProblem(t *testing.T) {
 		t.Fatalf("got %v %q", err, got)
 	}
 }
+
+func TestGitDiffPrefixSettingsDoNotHideSlop(t *testing.T) {
+	b := commentRepo(t)
+	git(t, "config", "diff.noprefix", "true")
+	git(t, "config", "diff.mnemonicPrefix", "true")
+	write(t, "old.go", "package old\n\n// Old now says more about what the code does.\nfunc Old() {}\n")
+	if got := slopLines(t, b); len(got) != 1 {
+		t.Fatalf("got %q, want one problem", got)
+	}
+}

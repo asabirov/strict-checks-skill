@@ -10,7 +10,8 @@ import (
 )
 
 var (
-	toolComment = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
+	toolComment = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
+	toolBlock   = regexp.MustCompile(`^(//|/\*+) ?(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:)`)
 	whyComment  = regexp.MustCompile(`^(//|/\*+) ?Why: \S`)
 	issueNumber = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
 	hunkHeader  = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
@@ -109,6 +110,9 @@ func commentBlocks(src string) []commentBlock {
 }
 
 func slop(lines []string) string {
+	if toolBlock.MatchString(lines[0]) {
+		return ""
+	}
 	var prose []string
 	for _, l := range lines {
 		if issueNumber.MatchString(l) {
@@ -129,7 +133,7 @@ func slop(lines []string) string {
 
 func changedLines(from string) (map[string]map[int]bool, error) {
 	//nolint:gosec // git diff only reads the changes since a merge base that git computed
-	out, err := exec.Command("git", "-c", "core.quotePath=false", "diff", "-U0", "-M", "--no-color", "--no-ext-diff", from).Output()
+	out, err := exec.Command("git", "-c", "core.quotePath=false", "diff", "-U0", "-M", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", from).Output()
 	if err != nil {
 		return nil, fmt.Errorf("git diff: %w", err)
 	}

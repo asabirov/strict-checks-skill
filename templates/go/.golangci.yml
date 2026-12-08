@@ -46,7 +46,7 @@ linters:
       # revive must not ask for them.
       - linters:
           - revive
-        text: "^(exported|package-comments): "
+        text: "^(exported|package-comments): .*(should have( a package)? comment|should be of the form)"
 
 formatters:
   enable:

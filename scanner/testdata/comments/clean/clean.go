@@ -14,3 +14,8 @@ func Batches(items []string) [][]string {
 	//nolint:makezero // the last batch keeps its own slice
 	return append(out, items)
 }
+
+// Deprecated: use Batches.
+func Split(items []string) [][]string {
+	return Batches(items)
+}
