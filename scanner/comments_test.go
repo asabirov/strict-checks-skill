@@ -105,3 +105,14 @@ func TestGitDiffPrefixSettingsDoNotHideSlop(t *testing.T) {
 		t.Fatalf("got %q, want one problem", got)
 	}
 }
+
+func TestQuotedFileNamesDoNotHideSlop(t *testing.T) {
+	b := commentRepo(t)
+	write(t, "say \"hi\".go", "package old\n\n// Hi says hello.\nfunc Hi() {}\n")
+	write(t, "say bye.go", "package old\n\n// Bye says goodbye.\nfunc Bye() {}\n")
+	git(t, "add", ".")
+	git(t, "commit", "-qm", "quoted name")
+	if got := slopLines(t, b); len(got) != 2 {
+		t.Fatalf("got %q, want two problems", got)
+	}
+}

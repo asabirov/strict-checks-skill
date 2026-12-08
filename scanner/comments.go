@@ -149,7 +149,7 @@ func changedLines(from string) (map[string]map[int]bool, error) {
 	changed := map[string]map[int]bool{}
 	var lines map[int]bool
 	for _, l := range strings.Split(string(out), "\n") {
-		if name, ok := strings.CutPrefix(l, "+++ b/"); ok {
+		if name, ok := diffName(l); ok {
 			lines = map[int]bool{}
 			changed[name] = lines
 		} else if m := hunkHeader.FindStringSubmatch(l); m != nil && lines != nil {
@@ -166,6 +166,17 @@ func changedLines(from string) (map[string]map[int]bool, error) {
 		changed[name] = map[int]bool{everyLine: true}
 	}
 	return changed, nil
+}
+
+func diffName(line string) (string, bool) {
+	name, ok := strings.CutPrefix(strings.TrimSuffix(line, "\t"), "+++ ")
+	if !ok {
+		return "", false
+	}
+	if unquoted, err := strconv.Unquote(name); err == nil {
+		name = unquoted
+	}
+	return strings.CutPrefix(name, "b/")
 }
 
 func addHunk(lines map[int]bool, start, count string) error {
