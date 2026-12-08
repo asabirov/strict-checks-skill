@@ -8,9 +8,7 @@ import {
   type Sent,
 } from "../src/view-state.ts";
 
-// The main path: one message in, its reply rows out, through the fake core,
-// the event stream, the parser and the reducer. It uses only the APIs that
-// main already has, so the bench gate can run the same file on the merge base.
+// Why: only APIs that main already has, so the bench gate can run this file on the merge base.
 test("main path", async ({ bench }) => {
   const registration = bench("a message becomes its reply rows", async () => {
     const core = createFakeCore();

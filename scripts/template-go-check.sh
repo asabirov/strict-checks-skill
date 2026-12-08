@@ -30,7 +30,6 @@ go 1.24
 EOF
 
 cat >"$proj/main.go" <<'EOF'
-// Package main is the fixture module for the Go template check.
 package main
 
 import "fmt"
@@ -40,12 +39,10 @@ func main() {
 	fmt.Println(Sign(-1))
 }
 
-// Add returns the sum of two integers.
 func Add(a, b int) int {
 	return a + b
 }
 
-// Sign returns -1, 0 or 1 for a negative, zero or positive n.
 func Sign(n int) int {
 	switch {
 	case n < 0:

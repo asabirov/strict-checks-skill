@@ -9,7 +9,7 @@ GITLEAKS_VERSION := v8.30.1
 ZIZMOR_VERSION := 1.33.1
 
 # strict-checks release, pinned so a new skill version cannot re-measure differently.
-STRICT_CHECKS_VERSION := v0.4.0
+STRICT_CHECKS_VERSION := v0.5.0
 
 # The strict-checks scanner (bin/smells) lives in the skill, not in this repo. Find it
 # the way the skill's own README does; a provisioning script may override SMELLS_SKILL.

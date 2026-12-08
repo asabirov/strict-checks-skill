@@ -2,7 +2,7 @@
 GOLANGCI_LINT_VERSION := v2.15.0
 GO_ARCH_LINT_VERSION := v1.19.3
 # strict-checks release, pinned so a new skill version cannot re-measure differently.
-STRICT_CHECKS_VERSION := v0.4.0
+STRICT_CHECKS_VERSION := v0.5.0
 # sqlfluff release, pinned so a new release cannot change the rules.
 SQLFLUFF_VERSION := 4.5.0
 # benchstat release, pinned so the speed gate always uses the same comparator.

@@ -9,7 +9,7 @@ Coordinator run `run_32e0c356477b`. These notes cover integration PR #20, aspect
 | `Makefile` | all | Pinned version of every tool, the `check`, `bench-check` and `bench-check-test` targets, and `COVERAGE_FLOOR := 59` (measured 59.0%, 332/563 statements) |
 | `.golangci.yml` | golangci-lint v2.15.0 | `default: none` plus depguard, errcheck, errorlint, exhaustive, gocritic, gosec, govet (`enable-all`), nolintlint, revive and staticcheck. Formatters: gofumpt and gci |
 | `.go-arch-lint.yml` | go-arch-lint v1.19.3 | The layers and the allowed links |
-| `.smells.json` | strict-checks v0.4.0 | Budgets: complexity 15, function 80 lines, file 500 lines, fan-out 8, no cycles, no duplicates. No per-function caps |
+| `.smells.json` | strict-checks v0.5.0 | Budgets: complexity 15, function 80 lines, file 500 lines, fan-out 8, no cycles, no duplicates. No per-function caps |
 | `scripts/bench-check.sh`, `scripts/benchcheck-lib.sh`, `scripts/bench-check-test.sh` | benchstat `v0.0.0-20261117185222-4febdb082b2c` | Compares the merge base with HEAD. It rejects a removed benchmark and an incomplete sec/op comparison. Copy all three scripts and run `make bench-check-test`. |
 | `logger_benchmark_test.go` | Go testing | `BenchmarkLogFileAppend` (write) and `BenchmarkLogFileMergeAppend` (read, scan and dedupe) |
 | `.github/workflows/tests.yml` | CI | Runs `make check` and `make bench-check`. Actions pinned by SHA, least `permissions:`, `skills@1.9.1` |
@@ -26,7 +26,7 @@ Coordinator run `run_32e0c356477b`. These notes cover integration PR #20, aspect
 ### Rules that were too loose
 
 - **errcheck `check-blank: false`.** A full discard `_ = f()` is allowed. Consider `check-blank: true` in the template, with `//nolint:errcheck // <reason>` for a deliberate discard.
-- **revive, gocritic and staticcheck use their default rule sets.** The template can enable more revive rules and the gocritic `diagnostic` and `performance` tags.
+- **revive, gocritic and staticcheck use their default rule sets.** One exception: revive does not report `exported` and `package-comments`, because the backend and frontend skills forbid doc comments and the comment check fails on them. The template can enable more revive rules and the gocritic `diagnostic` and `performance` tags.
 - **deadcode exits 0 when it finds unreachable code.** The Makefile target must fail when the output is not empty (fixed in #21). Copy that wrapper into the template.
 - **benchstat `geomean` row.** A parser that reads every `+N%` row fails on the summary row. Skip `geomean` and check p for each benchmark (fixed in #21).
 - **Benchmark dates.** A fixed date in a benchmark goes out of a retention window, and the benchmark then measures nothing. Use dates relative to `time.Now()`, and fail the setup when it creates fewer lines than expected (fixed in #21).

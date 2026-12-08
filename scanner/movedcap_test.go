@@ -26,7 +26,13 @@ func moveCap(t *testing.T, c movedCapCase) string {
 	if err = os.Remove("grade/grade.go"); err != nil {
 		t.Fatal(err)
 	}
-	src := string(grade)
+	var kept []string
+	for _, line := range strings.SplitAfter(string(grade), "\n") {
+		if !strings.HasPrefix(line, "//") {
+			kept = append(kept, line)
+		}
+	}
+	src := strings.Join(kept, "")
 	if c.edit != nil {
 		src = c.edit(src)
 	}
