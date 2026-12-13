@@ -1,0 +1,48 @@
+name: Go
+
+# The fast Go checks only. The heavy checks of `make check` stay local.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# One run per workflow and ref. A new push to a pull request cancels the older
+# run, so a shared runner does not wait behind a stale check.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: go vet and go test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: scanner
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tests that measure TypeScript run ts-scan.ts under Bun with the
+      # compiler that bun.lock pins.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: scanner/go.mod
+          cache-dependency-path: scanner/go.sum
+      - name: Install the TypeScript compiler
+        run: bun install --frozen-lockfile
+        working-directory: scanner/typescript
+      # node_modules can hold Go sources, so both commands skip it, as the Makefile does.
+      - name: go vet
+        run: go vet $(go list ./... | grep -v '/node_modules/')
+      - name: go test
+        run: go test $(go list ./... | grep -v '/node_modules/')
