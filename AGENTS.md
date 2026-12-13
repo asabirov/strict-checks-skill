@@ -7,6 +7,7 @@ make check
 ```
 
 Run this locally before you open a pull request. GitHub does not run it.
+GitHub runs only `go vet` and `go test` in `scanner/`, in `.github/workflows/go.yml`.
 
 The whole-suite budget is 90 seconds, including the smoke test and its fresh build, confirmed on an otherwise idle Mac at 26.34 seconds on 2026-10-14 (asabirov/code-smells-skill#5).
 Each full run lists up to ten slowest tests and files. This report never changes the test result.
