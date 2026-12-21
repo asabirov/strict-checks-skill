@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — 2026-12-21
+
+### Fixed
+
+- **Workflow templates work as copied.** The Go and TypeScript workflow templates pin the strict-checks skill to the v0.5.0 commit. Before, a copied workflow failed until you replaced a placeholder. ([PR](https://github.com/asabirov/strict-checks-skill/pull/61))
+  Action: If your workflow holds `REPLACE_WITH_v0.5.0_COMMIT`, set `STRICT_CHECKS_COMMIT` to `d51fe70e930733fd109bda5545cf19070bdefae2`.
+
 ## 0.5.0 — 2026-12-08
 
 ### Added
