@@ -2,7 +2,7 @@
 name: strict-checks
 description: Add, run and tune the strict checks of a Go or TypeScript repository. One `make check` runs the linters, architecture rules, size and complexity limits and comment slop (the smell check), dead code, coverage, vulnerable dependencies, secrets and workflow safety, and `make bench-check` guards speed. Use when asked to add strict checks to a repository, run or fix `make check` or a smell check, set or lower smell limits, tune a rule that is too strict or too loose, review a pull request for code growth, or survey an unfamiliar repository. Not for the rules of back-end or front-end code. The backend skill has the database checks, and the frontend skill has the UI checks.
 metadata:
-  version: "0.5.0"
+  version: "0.5.1"
 ---
 
 # Strict checks
