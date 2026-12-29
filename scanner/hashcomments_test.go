@@ -153,6 +153,36 @@ func TestPythonBlocksMore(t *testing.T) {
 			src:  "def f():\n    \"\"\"Why: required.\"\"\" # issue #12\n",
 			want: map[int][]string{2: {"# Why: required."}},
 		},
+		{
+			name: "a multiline string in a definition header",
+			src:  "def f(x=\"\"\"a\nb\"\"\"):\n    \"Doc.\"\n",
+			want: map[int][]string{3: {"# Doc."}},
+		},
+		{
+			name: "a one-line body with a statement separator",
+			src:  "def f(): 'Doc.'; return 1\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a multiline parenthesized docstring",
+			src:  "(\n    'Doc.'\n)\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a multiline parenthesized triple docstring",
+			src:  "(\"\"\"Doc.\nMore.\"\"\")\n",
+			want: map[int][]string{1: {"# Doc.", "# More."}},
+		},
+		{
+			name: "a raw string with an escaped quote",
+			src:  "x = r\"a\\\"b\"\n# real\n",
+			want: map[int][]string{2: {"# real"}},
+		},
+		{
+			name: "an identifier suffix does not exempt the module docstring",
+			src:  "\"Module.\"\nother__doc__ = 1\n",
+			want: map[int][]string{1: {"# Module."}},
+		},
 	})
 }
 
@@ -220,6 +250,7 @@ func TestSlopHashComments(t *testing.T) {
 		{lines: []string{"# type: ignore"}, want: ""},
 		{lines: []string{"# -*- coding: utf-8 -*-"}, want: ""},
 		{lines: []string{"# coding=utf-8"}, want: ""},
+		{lines: []string{"#\tcoding: utf-8"}, want: ""},
 	}
 	for _, c := range cases {
 		got := slop(commentBlock{lines: c.lines, hash: true})
@@ -231,6 +262,17 @@ func TestSlopHashComments(t *testing.T) {
 		}
 		if !strings.Contains(got, c.want) {
 			t.Errorf("slop(%q) = %q, want %q", c.lines, got, c.want)
+		}
+	}
+}
+
+func TestSlopGoToolComments(t *testing.T) {
+	for _, lines := range [][]string{
+		{"// c8 ignore next"},
+		{"/* c8 ignore next */"},
+	} {
+		if got := slop(commentBlock{lines: lines}); got != "" {
+			t.Errorf("slop(%q) = %q, want no comment", lines, got)
 		}
 	}
 }

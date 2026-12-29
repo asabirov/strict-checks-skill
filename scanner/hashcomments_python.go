@@ -30,11 +30,13 @@ type pyString struct {
 	triple bool
 	raw    bool
 	record bool
+	resume byte
 }
 
 type docstring struct {
 	content   int
 	end       int
+	tail      int
 	quote     byte
 	triple    bool
 	raw       bool
@@ -43,10 +45,18 @@ type docstring struct {
 	isFString bool
 }
 
+type parenDoc struct {
+	body   []string
+	start  int
+	indent int
+	wait   bool
+}
+
 type pythonScanner struct {
 	header  *pyHeader
 	pending *pyPending
 	str     *pyString
+	paren   *parenDoc
 	stack   []pyBlock
 	decor   []string
 	commentAccumulator
@@ -69,6 +79,10 @@ func pythonBlocks(src string) ([]commentBlock, error) {
 func (s *pythonScanner) line(i int, raw string) {
 	if s.str != nil {
 		s.stringLine(i, raw)
+		return
+	}
+	if s.paren != nil {
+		s.parenLine(i, raw)
 		return
 	}
 	indent := indentOf(raw)
@@ -101,8 +115,38 @@ func (s *pythonScanner) stringLine(i int, raw string) {
 		return
 	}
 	s.str = nil
-	s.recordStringBlock(i, st)
-	s.codeLine(i, raw, st.indent, end)
+	switch st.resume {
+	case 'h':
+		s.resumeHeader(i, raw, st.indent, end)
+	case 'p':
+		s.resumeParen(i, raw, end, st)
+	default:
+		s.recordStringBlock(i, st)
+		s.codeLine(i, raw, st.indent, end)
+	}
+}
+
+func (s *pythonScanner) resumeHeader(i int, raw string, indent, from int) {
+	colon := s.scanChars(i, raw, from, indent, s.header)
+	if colon < 0 {
+		return
+	}
+	h := s.header
+	s.header = nil
+	s.finishHeader(i, raw, h.indent, h.tool, colon)
+}
+
+func (s *pythonScanner) resumeParen(i int, raw string, from int, st *pyString) {
+	p := s.paren
+	p.body = st.body
+	m := skipDocSpaces(raw, from)
+	if m < len(raw) && raw[m] == ')' {
+		s.paren = nil
+		s.emitParenBlock(p, i+1)
+		s.codeLine(i, raw, p.indent, m+1)
+		return
+	}
+	p.wait = true
 }
 
 func (s *pythonScanner) recordStringBlock(i int, st *pyString) {
@@ -117,6 +161,85 @@ func (s *pythonScanner) recordStringBlock(i int, st *pyString) {
 		s.commentRun = false
 		s.blocks = append(s.blocks, commentBlock{start: st.start, end: i + 1, lines: lines, hash: true})
 	}
+}
+
+func (s *pythonScanner) emitParenBlock(p *parenDoc, end int) {
+	var lines []string
+	for _, b := range p.body {
+		t := strings.TrimSpace(b)
+		if t != "" {
+			lines = append(lines, "# "+t)
+		}
+	}
+	if len(lines) > 0 {
+		s.commentRun = false
+		s.blocks = append(s.blocks, commentBlock{start: p.start, end: end, lines: lines, hash: true})
+	}
+}
+
+func (s *pythonScanner) parenLine(i int, raw string) {
+	p := s.paren
+	j := len(raw) - len(strings.TrimLeft(raw, " \t"))
+	if j < len(raw) && raw[j] == '#' {
+		s.add(i, strings.TrimSpace(raw[j:]))
+		return
+	}
+	if p.wait {
+		if j < len(raw) && raw[j] == ')' {
+			s.paren = nil
+			s.emitParenBlock(p, i+1)
+			s.codeLine(i, raw, p.indent, j+1)
+			return
+		}
+		s.paren = nil
+		s.codeLine(i, raw, p.indent, j)
+		return
+	}
+	if j >= len(raw) {
+		return
+	}
+	if raw[j] == ')' {
+		s.paren = nil
+		s.codeLine(i, raw, p.indent, j)
+		return
+	}
+	lit, ok := stringLiteral(raw, j)
+	if !ok {
+		s.paren = nil
+		s.codeLine(i, raw, p.indent, j)
+		return
+	}
+	s.parenOpenString(i, raw, lit)
+}
+
+func (s *pythonScanner) parenOpenString(i int, raw string, d docstring) {
+	p := s.paren
+	n := 1
+	if d.triple {
+		n = 3
+	}
+	if d.isBytes || d.isFString {
+		s.paren = nil
+		if !d.closed {
+			s.str = &pyString{quote: d.quote, triple: d.triple, raw: d.raw, start: i + 1, indent: p.indent}
+		}
+		s.codeLine(i, raw, p.indent, d.end)
+		return
+	}
+	if !d.closed {
+		s.str = &pyString{quote: d.quote, triple: true, raw: d.raw, record: true, resume: 'p', start: p.start, indent: p.indent, body: []string{raw[d.content:]}}
+		return
+	}
+	body := strings.TrimSpace(raw[d.content : d.end-n])
+	p.body = []string{body}
+	m := skipDocSpaces(raw, d.end)
+	if m < len(raw) && raw[m] == ')' {
+		s.paren = nil
+		s.emitParenBlock(p, i+1)
+		s.codeLine(i, raw, p.indent, m+1)
+		return
+	}
+	p.wait = true
 }
 
 func (s *pythonScanner) codeLine(i int, raw string, indent, from int) {
@@ -180,11 +303,35 @@ func (s *pythonScanner) scanStatement(i int, raw string, indent, from int) {
 	if first {
 		if d, ok := parseDocstring(raw, j); ok {
 			s.docstring(i, raw, indent, d)
+			if d.tail >= 0 {
+				s.scanStatement(i, raw, indent, d.tail)
+			}
+			return
+		}
+		if raw[j] == '(' && parenCandidate(raw, j) {
+			s.stack[len(s.stack)-1].first = false
+			p := &parenDoc{start: i + 1, indent: indent}
+			s.paren = p
+			s.parenStart(i, raw, j, p)
 			return
 		}
 	}
 	s.stack[len(s.stack)-1].first = false
 	s.scanChars(i, raw, j, indent, nil)
+}
+
+func (s *pythonScanner) parenStart(i int, raw string, j int, p *parenDoc) {
+	m := skipDocSpaces(raw, j+1)
+	if m >= len(raw) {
+		return
+	}
+	lit, ok := stringLiteral(raw, m)
+	if !ok {
+		s.paren = nil
+		s.codeLine(i, raw, p.indent, m)
+		return
+	}
+	s.parenOpenString(i, raw, lit)
 }
 
 func (s *pythonScanner) defLine(i int, raw string, j, indent int) {
@@ -235,6 +382,10 @@ func (s *pythonScanner) docExempt() bool {
 }
 
 func (s *pythonScanner) scanChars(i int, raw string, from, indent int, header *pyHeader) int {
+	resume := byte(0)
+	if header != nil {
+		resume = 'h'
+	}
 	j := from
 	for j < len(raw) && s.str == nil {
 		switch raw[j] {
@@ -245,7 +396,7 @@ func (s *pythonScanner) scanChars(i int, raw string, from, indent int, header *p
 		case '\\':
 			j += 2
 		case '\'', '"':
-			j = s.scanBareQuote(i, raw, j, indent)
+			j = s.scanBareQuote(i, raw, j, indent, resume)
 		case '(', ')', '[', ']', '{', '}':
 			j = s.scanBracket(raw, j, header)
 		case ':':
@@ -255,7 +406,7 @@ func (s *pythonScanner) scanChars(i int, raw string, from, indent int, header *p
 			j++
 		default:
 			if isIdentStart(raw[j]) {
-				j = s.scanIdent(i, raw, j, indent)
+				j = s.scanIdent(i, raw, j, indent, resume)
 			} else {
 				j++
 			}
@@ -264,7 +415,7 @@ func (s *pythonScanner) scanChars(i int, raw string, from, indent int, header *p
 	return -1
 }
 
-func (s *pythonScanner) scanBareQuote(i int, raw string, j, indent int) int {
+func (s *pythonScanner) scanBareQuote(i int, raw string, j, indent int, resume byte) int {
 	q := raw[j]
 	triple := j+2 < len(raw) && raw[j+1] == q && raw[j+2] == q
 	n := 1
@@ -273,12 +424,12 @@ func (s *pythonScanner) scanBareQuote(i int, raw string, j, indent int) int {
 	}
 	end, closed := scanStringEnd(raw, j+n, q, triple, false)
 	if !closed {
-		s.str = &pyString{quote: q, triple: triple, start: i + 1, indent: indent}
+		s.str = &pyString{quote: q, triple: triple, resume: resume, start: i + 1, indent: indent}
 	}
 	return end
 }
 
-func (s *pythonScanner) scanIdent(i int, raw string, j, indent int) int {
+func (s *pythonScanner) scanIdent(i int, raw string, j, indent int, resume byte) int {
 	k := j
 	for k < len(raw) && isIdentChar(raw[k]) {
 		k++
@@ -295,7 +446,7 @@ func (s *pythonScanner) scanIdent(i int, raw string, j, indent int) int {
 	}
 	end, closed := scanStringEnd(raw, k+n, q, triple, rawStr)
 	if !closed {
-		s.str = &pyString{quote: q, triple: triple, raw: rawStr, start: i + 1, indent: indent}
+		s.str = &pyString{quote: q, triple: triple, raw: rawStr, resume: resume, start: i + 1, indent: indent}
 	}
 	return end
 }
@@ -313,16 +464,8 @@ func (s *pythonScanner) scanBracket(raw string, j int, header *pyHeader) int {
 	return j + 1
 }
 
-func parseDocstring(raw string, j int) (docstring, bool) {
+func stringLiteral(raw string, j int) (docstring, bool) {
 	var d docstring
-	paren := false
-	if raw[j] == '(' {
-		paren = true
-		j = skipDocSpaces(raw, j+1)
-		if j >= len(raw) {
-			return d, false
-		}
-	}
 	prefix, q := docStringPrefix(raw, j)
 	if q < 0 {
 		return d, false
@@ -335,10 +478,45 @@ func parseDocstring(raw string, j int) (docstring, bool) {
 		d.content = q + 3
 	}
 	d.end, d.closed = scanStringEnd(raw, d.content, d.quote, d.triple, d.raw)
+	return d, true
+}
+
+func parenCandidate(raw string, j int) bool {
+	m := skipDocSpaces(raw, j+1)
+	if m >= len(raw) {
+		return true
+	}
+	lit, ok := stringLiteral(raw, m)
+	if !ok {
+		return false
+	}
+	return !lit.closed
+}
+
+func parseDocstring(raw string, j int) (docstring, bool) {
+	var d docstring
+	paren := false
+	if raw[j] == '(' {
+		paren = true
+		j = skipDocSpaces(raw, j+1)
+		if j >= len(raw) {
+			return d, false
+		}
+	}
+	lit, ok := stringLiteral(raw, j)
+	if !ok {
+		return d, false
+	}
+	d = lit
 	if !d.closed {
 		return d, !paren && d.triple
 	}
-	return d, docTailOK(raw, d, paren)
+	tail, ok := docTailOK(raw, d, paren)
+	if !ok {
+		return d, false
+	}
+	d.tail = tail
+	return d, true
 }
 
 func skipDocSpaces(raw string, j int) int {
@@ -372,19 +550,31 @@ func setDocPrefix(d *docstring, prefix string) {
 	}
 }
 
-func docTailOK(raw string, d docstring, paren bool) bool {
+func docTailOK(raw string, d docstring, paren bool) (int, bool) {
 	m := d.end
 	for m < len(raw) && (raw[m] == ' ' || raw[m] == '\t') {
 		m++
 	}
 	if !paren {
-		return m == len(raw) || raw[m] == '#'
+		switch {
+		case m >= len(raw), raw[m] == '#':
+			return -1, true
+		case raw[m] == ';':
+			return skipDocSpaces(raw, m+1), true
+		}
+		return -1, false
 	}
 	if m >= len(raw) || raw[m] != ')' {
-		return false
+		return -1, false
 	}
 	m = skipDocSpaces(raw, m+1)
-	return m == len(raw) || raw[m] == '#'
+	switch {
+	case m >= len(raw), raw[m] == '#':
+		return -1, true
+	case raw[m] == ';':
+		return skipDocSpaces(raw, m+1), true
+	}
+	return -1, false
 }
 
 func isDefClass(raw string, j int) bool {

@@ -11,8 +11,8 @@ import (
 )
 
 var (
-	toolComment     = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|/\* c8 ignore|/\* c8 ignore)`)
-	hashToolComment = regexp.MustCompile(`^(#!|# *-\*- *coding[:=]|# *coding[:=]|# type:|# noqa|# pylint:|# pyright:|# mypy:|# ruff:|# fmt:|# isort:|# pragma:|# nosec|# shellcheck |# SPDX-License-Identifier:|# Copyright |# ///)`)
+	toolComment     = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
+	hashToolComment = regexp.MustCompile(`^(#!|#[ \t]*-\*-[ \t]*coding[:=]|#[ \t]*coding[:=]|# type:|# noqa|# pylint:|# pyright:|# mypy:|# ruff:|# fmt:|# isort:|# pragma:|# nosec|# shellcheck |# SPDX-License-Identifier:|# Copyright |# ///)`)
 	toolBlock       = regexp.MustCompile(`^(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:)`)
 	hashToolBlock   = regexp.MustCompile(`^(# Copyright |# Licensed |# SPDX-License-Identifier:|# /// script)`)
 	whyComment      = regexp.MustCompile(`^(//|/\*+) ?Why: \S`)

@@ -27,12 +27,12 @@ const (
 )
 
 type shellScanner struct {
+	quoteErr string
 	frames   []shellFrame
 	heredocs []heredoc
 	commentAccumulator
 	line      int
 	quoteLine int
-	quoteErr  string
 }
 
 func newShellScanner() *shellScanner {

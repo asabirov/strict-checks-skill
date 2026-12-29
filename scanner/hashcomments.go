@@ -141,17 +141,29 @@ func isStringPrefix(s string) bool {
 func scanStringEnd(line string, start int, quote byte, triple, raw bool) (int, bool) {
 	for i := start; i < len(line); i++ {
 		c := line[i]
-		if !raw && c == '\\' {
+		if c == '\\' {
+			if raw {
+				n := 0
+				for i+n < len(line) && line[i+n] == '\\' {
+					n++
+				}
+				if n%2 == 1 && i+n < len(line) && line[i+n] == quote {
+					i += n
+					continue
+				}
+				i += n - 1
+				continue
+			}
 			i++
 			continue
 		}
-		if !triple {
-			if c == quote {
-				return i + 1, true
-			}
+		if c != quote {
 			continue
 		}
-		if c == quote && i+2 < len(line) && line[i+1] == quote && line[i+2] == quote {
+		if !triple {
+			return i + 1, true
+		}
+		if i+2 < len(line) && line[i+1] == quote && line[i+2] == quote {
 			return i + 3, true
 		}
 	}
@@ -173,8 +185,15 @@ func usesDocInCode(src string) bool {
 			i = skipString(src, i)
 			continue
 		}
-		if isIdentStart(c) && identAt(src, i) == "__doc__" {
-			return true
+		if isIdentStart(c) {
+			k := i
+			for k < len(src) && isIdentChar(src[k]) {
+				k++
+			}
+			if src[i:k] == "__doc__" {
+				return true
+			}
+			i = k - 1
 		}
 	}
 	return false
