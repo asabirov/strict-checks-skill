@@ -1,10 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-29
 
 ### Changed
 
 - **TypeScript 6.0.3.** The scanner's TypeScript compiler moves from 5.9.3 to 6.0.3, so a template can record 6.0.3 in `.smells.json`. ([PR](https://github.com/asabirov/strict-checks-skill/pull/63))
+  Action: Move the strict-checks pin of your repository to v0.6.0. Then re-measure `.smells.json` with `bin/smells baseline` in a change of its own, because a baseline measured with TypeScript 5.9.3 fails the check.
+- **The TypeScript template uses TypeScript 6.0.3.** The TypeScript workflow template pins the strict-checks commit that moved the scanner to TypeScript 6.0.3, so a copied template passes the smell check. ([PR](https://github.com/asabirov/strict-checks-skill/pull/64))
+
+### Fixed
+
+- **Template baselines pass as copied.** The Go and TypeScript template `.smells.json` files record the measuring code that the scanner uses. Before, the smell check of a copied template failed until you re-measured it. ([PR](https://github.com/asabirov/strict-checks-skill/pull/64))
 
 ## 0.5.1 — 2026-12-21
 
