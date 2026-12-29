@@ -27,9 +27,8 @@ jobs:
     # rate. Move this only if the tests genuinely need a Mac.
     runs-on: ubuntu-latest
     env:
-      # The v0.5.0 commit, from
-      # `git ls-remote https://github.com/asabirov/strict-checks-skill refs/tags/v0.5.0`.
-      STRICT_CHECKS_COMMIT: d51fe70e930733fd109bda5545cf19070bdefae2
+      # The commit that moved the scanner to TypeScript 6.0.3 (PR 63).
+      STRICT_CHECKS_COMMIT: d5b2959d2ca6035b1741c537af9a27e855a29afa
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +50,7 @@ jobs:
       - name: Install the strict-checks skill
         run: |
           mkdir -p ~/.agents/skills
-          # v0.5.0, pinned to its full commit
+          # pinned to its full commit
           git init ~/.agents/skills/strict-checks
           git -C ~/.agents/skills/strict-checks remote add origin https://github.com/asabirov/strict-checks-skill
           git -C ~/.agents/skills/strict-checks fetch --depth 1 origin "$STRICT_CHECKS_COMMIT"
