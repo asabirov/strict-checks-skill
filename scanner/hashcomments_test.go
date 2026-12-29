@@ -177,6 +177,11 @@ func TestShellBlocks(t *testing.T) {
 		{name: "a hash inside a word", src: "echo value#suffix\n# real comment\n", want: map[int][]string{2: {"# real comment"}}},
 		{name: "a backslash-newline keeps the word", src: "echo value\\\n#suffix\n# real comment\n", want: map[int][]string{3: {"# real comment"}}},
 		{name: "quotes inside a command substitution", src: "echo \"$(printf \"%s\" \"first\n# not a comment\nlast\")\"\n# real comment\n", want: map[int][]string{4: {"# real comment"}}},
+		{name: "an arithmetic command is not a heredoc", src: "(( x = 1 << 2 ))\n# after arithmetic\n", want: map[int][]string{2: {"# after arithmetic"}}},
+		{name: "a backslash in a double-quoted delimiter", src: "cat <<\"E\\OF\"\nbody\nE\\OF\n", want: map[int][]string{}},
+		{name: "a continued space keeps the token boundary", src: "echo \\\n# real\n", want: map[int][]string{2: {"# real"}}},
+		{name: "a comment inside a command substitution", src: "x=$(echo ok\n# don't\n)\n# real\n", want: map[int][]string{2: {"# don't"}, 4: {"# real"}}},
+		{name: "a heredoc inside a command substitution", src: "x=$(cat <<'EOF'\ndon't\nEOF\n)\n# real\n", want: map[int][]string{5: {"# real"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -348,6 +353,9 @@ func TestUnfinishedBlocksReport(t *testing.T) {
 	}
 	if _, err := shellBlocks("echo \"unfinished\n"); err == nil {
 		t.Fatal("an unfinished quote passed")
+	}
+	if _, err := shellBlocks("cat <<'EOF\nbody\nEOF\n"); err == nil {
+		t.Fatal("an unfinished quote in a heredoc delimiter passed")
 	}
 }
 
