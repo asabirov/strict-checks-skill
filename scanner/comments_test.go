@@ -47,13 +47,16 @@ func TestCommentSlopFails(t *testing.T) {
 		"slop/slop.ts:1: a comment that says what the code does",
 		"slop/slop.ts:6: 4 comment lines",
 		"slop/slop.ts:14: an issue number",
+		"slop/slop.py:1: a comment that says what the code does",
+		"slop/slop.py:5: a comment that says what the code does",
+		"slop/slop.sh:3: a comment that says what the code does",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}
 	}
-	if n := strings.Count(got, "comment slop at"); n != 6 {
-		t.Errorf("got %d problems, want 6:\n%s", n, got)
+	if n := strings.Count(got, "comment slop at"); n != 9 {
+		t.Errorf("got %d problems, want 9:\n%s", n, got)
 	}
 }
 

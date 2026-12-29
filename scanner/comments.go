@@ -5,14 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 var (
-	toolComment = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
-	toolBlock   = regexp.MustCompile(`^(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:)`)
-	whyComment  = regexp.MustCompile(`^(//|/\*+) ?Why: \S`)
+	toolComment = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore|#!|# -\*- coding:|# coding:|# type:|# noqa|# pylint:|# pyright:|# mypy:|# ruff:|# fmt:|# isort:|# pragma:|# nosec|# shellcheck |# SPDX-License-Identifier:|# Copyright |# ///)`)
+	toolBlock   = regexp.MustCompile(`^(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:|# /// script)`)
+	whyComment  = regexp.MustCompile(`^(//|/\*+|#) ?Why: \S`)
 	issueNumber = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
 	hunkHeader  = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 )
@@ -49,28 +50,46 @@ func commentProblems(b *Baseline, base string) ([]string, error) {
 	if err = rules.compile(); err != nil {
 		return nil, err
 	}
-	files, err := listFiles(&rules, b.Languages)
-	if err != nil {
-		return nil, err
-	}
 	changed, err := changedLines(strings.TrimSpace(string(from)))
 	if err != nil {
 		return nil, err
 	}
 	var problems []string
-	for _, lang := range sortedKeys(files) {
-		for _, p := range files[lang] {
-			found, err := fileSlop(p, changed[p])
-			if err != nil {
-				return nil, err
-			}
-			problems = append(problems, found...)
+	langs := slices.DeleteFunc(slices.Clone(b.Languages), func(l string) bool {
+		return l == python || l == shell
+	})
+	if len(langs) > 0 {
+		files, err := listFiles(&rules, langs)
+		if err != nil {
+			return nil, err
 		}
+		for _, lang := range sortedKeys(files) {
+			for _, p := range files[lang] {
+				found, err := fileSlop(p, changed[p], commentBlocks)
+				if err != nil {
+					return nil, err
+				}
+				problems = append(problems, found...)
+			}
+		}
+	}
+	scripts, err := scriptFiles(&rules)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range scripts {
+		found, err := fileSlop(p, changed[p], func(src string) []commentBlock {
+			return scriptCommentBlocks(p, src)
+		})
+		if err != nil {
+			return nil, err
+		}
+		problems = append(problems, found...)
 	}
 	return problems, nil
 }
 
-func fileSlop(path string, changed map[int]bool) ([]string, error) {
+func fileSlop(path string, changed map[int]bool, blocks func(string) []commentBlock) ([]string, error) {
 	if len(changed) == 0 {
 		return nil, nil
 	}
@@ -80,7 +99,7 @@ func fileSlop(path string, changed map[int]bool) ([]string, error) {
 		return nil, err
 	}
 	var problems []string
-	for _, c := range commentBlocks(string(src)) {
+	for _, c := range blocks(string(src)) {
 		if reason := slop(c.lines); reason != "" && c.touched(changed) {
 			problems = append(problems, fmt.Sprintf("comment slop at %s:%d: %s", path, c.start, reason))
 		}

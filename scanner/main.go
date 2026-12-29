@@ -100,7 +100,7 @@ func check() (problems, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	s, err := scan(b)
+	s, err := scanMeasured(b)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -112,6 +112,20 @@ func check() (problems, notes []string, err error) {
 		return nil, nil, err
 	}
 	return slices.Concat(problems, looser, slop), append(notes, note...), nil
+}
+
+// scanMeasured measures the languages this skill sizes, skipping python and shell,
+// which have comments but no size measures.
+func scanMeasured(b *Baseline) (*Scan, error) {
+	langs := slices.DeleteFunc(slices.Clone(b.Languages), func(l string) bool {
+		return l == python || l == shell
+	})
+	if len(langs) == 0 {
+		return newScan(), nil
+	}
+	scanned := *b
+	scanned.Languages = langs
+	return scan(&scanned)
 }
 
 func writeJSON(w io.Writer, v any) error {
