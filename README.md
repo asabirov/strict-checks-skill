@@ -24,14 +24,16 @@ Until version 0.3.0, the name of the skill was `code-smells`, and it had only th
 
 The deciding fact is that the template Makefiles pin a release of this skill for the smell check. So the templates and the scanner already change together.
 
-**The smell scanner:** The skill has one shared scanner, so every repository measures the same way and no repository installs the tools. A copy of the scanner in every repository was turned down, because the copies drift apart. The smell check measures `.ts` and `.tsx` files. It does not measure `.d.ts` files.
+**The smell scanner:** The skill has one shared scanner, so every repository measures the same way and no repository installs the tools. A copy of the scanner in every repository was turned down, because the copies drift apart. The size measures cover `.go`, `.ts` and `.tsx` files. They do not measure `.d.ts` files. The comment check also reads Python and shell files.
 
 **Limits:** Code that is already over a limit can get smaller, but it cannot get larger. New code stays within the limits. If a capped item is removed or drops to its limit, a new item of the same size or smaller can take its cap. The match uses only size. So in one change, a function can move, get a new name, get smaller or change package. A match by content hash was turned down, because moved and edited code broke the match and forced an exception.
 
-**Comments:** The smell check fails on comment slop in new and changed Go and TypeScript lines. A comment passes in only two cases:
+**Comments:** The smell check fails on comment slop in new and changed Go, TypeScript, Python and shell lines. A comment passes in only two cases:
 
-- The comment is one comment line that starts with `Why: `, such as `// Why: `.
-- The comment is a tool line, such as a build tag or a lint directive.
+- The comment is one comment line that starts with `Why: `, such as `// Why: `, `# Why: ` or a one-line docstring that starts with `Why: `.
+- The comment is a tool line, such as a build tag, a lint directive, a shebang, a Python coding or type directive, or a PEP 723 `# /// script` block.
+
+Python files are `.py` and `.pyi`. Shell files are `.sh`, `.bash`, and files with no extension whose first line is a shell shebang, such as `bin/smells`. A module, class or function docstring counts as a comment; a triple-quoted string that is not a docstring does not. A `#` line inside a multi-line string, a heredoc or a multi-line quoted string does not count. A module docstring passes when the file uses `__doc__`, and the docstring of a function whose decorator ends in `command`, `group`, `callback`, `tool`, `prompt` or `resource` passes, because a tool shows that text to users.
 
 Two other designs were turned down:
 
