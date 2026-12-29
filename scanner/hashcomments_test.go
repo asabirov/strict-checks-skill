@@ -91,7 +91,7 @@ func TestPythonBlocks(t *testing.T) {
 	})
 }
 
-func TestPythonBlocksMore(t *testing.T) {
+func TestPythonDocstringForms(t *testing.T) {
 	checkPythonBlocks(t, []pythonBlockCase{
 		{
 			name: "a one-line class body",
@@ -124,6 +124,36 @@ func TestPythonBlocksMore(t *testing.T) {
 			want: map[int][]string{},
 		},
 		{
+			name: "a one-line body with a statement separator",
+			src:  "def f(): 'Doc.'; return 1\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a multiline string in a definition header",
+			src:  "def f(x=\"\"\"a\nb\"\"\"):\n    \"Doc.\"\n",
+			want: map[int][]string{3: {"# Doc."}},
+		},
+		{
+			name: "a multiline parenthesized docstring",
+			src:  "(\n    'Doc.'\n)\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a multiline parenthesized triple docstring",
+			src:  "(\"\"\"Doc.\nMore.\"\"\")\n",
+			want: map[int][]string{1: {"# Doc.", "# More."}},
+		},
+		{
+			name: "a docstring with an inline issue comment keeps its body",
+			src:  "def f():\n    \"\"\"Why: required.\"\"\" # issue #12\n",
+			want: map[int][]string{2: {"# Why: required."}},
+		},
+	})
+}
+
+func TestPythonStringEscapes(t *testing.T) {
+	checkPythonBlocks(t, []pythonBlockCase{
+		{
 			name: "an escaped triple quote stays in the literal",
 			src:  "x = \"\"\"before \\\"\"\" after\n# not a comment\n\"\"\"\n# real comment\n",
 			want: map[int][]string{4: {"# real comment"}},
@@ -139,6 +169,16 @@ func TestPythonBlocksMore(t *testing.T) {
 			want: map[int][]string{4: {"# real comment"}},
 		},
 		{
+			name: "a raw string with an escaped quote",
+			src:  "x = r\"a\\\"b\"\n# real\n",
+			want: map[int][]string{2: {"# real"}},
+		},
+	})
+}
+
+func TestPythonDocExemption(t *testing.T) {
+	checkPythonBlocks(t, []pythonBlockCase{
+		{
 			name: "a docstring that names __doc__ is still a docstring",
 			src:  "\"\"\"Uses __doc__.\"\"\"\n",
 			want: map[int][]string{1: {"# Uses __doc__."}},
@@ -147,36 +187,6 @@ func TestPythonBlocksMore(t *testing.T) {
 			name: "__doc__ in a comment does not exempt the docstring",
 			src:  "# __doc__ here\n\"\"\"Module.\"\"\"\n",
 			want: map[int][]string{1: {"# __doc__ here"}, 2: {"# Module."}},
-		},
-		{
-			name: "a docstring with an inline issue comment keeps its body",
-			src:  "def f():\n    \"\"\"Why: required.\"\"\" # issue #12\n",
-			want: map[int][]string{2: {"# Why: required."}},
-		},
-		{
-			name: "a multiline string in a definition header",
-			src:  "def f(x=\"\"\"a\nb\"\"\"):\n    \"Doc.\"\n",
-			want: map[int][]string{3: {"# Doc."}},
-		},
-		{
-			name: "a one-line body with a statement separator",
-			src:  "def f(): 'Doc.'; return 1\n",
-			want: map[int][]string{1: {"# Doc."}},
-		},
-		{
-			name: "a multiline parenthesized docstring",
-			src:  "(\n    'Doc.'\n)\n",
-			want: map[int][]string{1: {"# Doc."}},
-		},
-		{
-			name: "a multiline parenthesized triple docstring",
-			src:  "(\"\"\"Doc.\nMore.\"\"\")\n",
-			want: map[int][]string{1: {"# Doc.", "# More."}},
-		},
-		{
-			name: "a raw string with an escaped quote",
-			src:  "x = r\"a\\\"b\"\n# real\n",
-			want: map[int][]string{2: {"# real"}},
 		},
 		{
 			name: "an identifier suffix does not exempt the module docstring",

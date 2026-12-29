@@ -139,35 +139,70 @@ func isStringPrefix(s string) bool {
 }
 
 func scanStringEnd(line string, start int, quote byte, triple, raw bool) (int, bool) {
-	for i := start; i < len(line); i++ {
-		c := line[i]
-		if c == '\\' {
-			if raw {
-				n := 0
-				for i+n < len(line) && line[i+n] == '\\' {
-					n++
-				}
-				if n%2 == 1 && i+n < len(line) && line[i+n] == quote {
-					i += n
-					continue
-				}
-				i += n - 1
-				continue
-			}
+	if raw {
+		return scanRawStringEnd(line, start, quote, triple)
+	}
+	return scanPlainStringEnd(line, start, quote, triple)
+}
+
+func scanPlainStringEnd(line string, start int, quote byte, triple bool) (int, bool) {
+	i := start
+	for i < len(line) {
+		if line[i] == '\\' {
+			i += 2
+			continue
+		}
+		if line[i] != quote {
 			i++
 			continue
 		}
-		if c != quote {
-			continue
+		if n, ok := quoteEnd(i, line, quote, triple); ok {
+			return i + n, true
 		}
-		if !triple {
-			return i + 1, true
-		}
-		if i+2 < len(line) && line[i+1] == quote && line[i+2] == quote {
-			return i + 3, true
-		}
+		i++
 	}
 	return len(line), false
+}
+
+func scanRawStringEnd(line string, start int, quote byte, triple bool) (int, bool) {
+	i := start
+	for i < len(line) {
+		if line[i] == '\\' {
+			i = rawEscapeEnd(line, i, quote)
+			continue
+		}
+		if line[i] != quote {
+			i++
+			continue
+		}
+		if n, ok := quoteEnd(i, line, quote, triple); ok {
+			return i + n, true
+		}
+		i++
+	}
+	return len(line), false
+}
+
+// Why: a raw literal's backslash run escapes a quote only when the run is odd, matching Python and shell.
+func rawEscapeEnd(line string, i int, quote byte) int {
+	n := 0
+	for i+n < len(line) && line[i+n] == '\\' {
+		n++
+	}
+	if n%2 == 1 && i+n < len(line) && line[i+n] == quote {
+		return i + n + 1
+	}
+	return i + n
+}
+
+func quoteEnd(i int, line string, quote byte, triple bool) (int, bool) {
+	if !triple {
+		return 1, true
+	}
+	if i+2 < len(line) && line[i+1] == quote && line[i+2] == quote {
+		return 3, true
+	}
+	return 0, false
 }
 
 func indentOf(raw string) int {
@@ -218,12 +253,4 @@ func skipString(src string, i int) int {
 		return len(src)
 	}
 	return end - 1
-}
-
-func identAt(src string, i int) string {
-	k := i
-	for k < len(src) && isIdentChar(src[k]) {
-		k++
-	}
-	return src[i:k]
 }
