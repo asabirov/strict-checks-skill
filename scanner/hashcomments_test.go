@@ -117,7 +117,14 @@ func TestSlopHashComments(t *testing.T) {
 		{[]string{"# -*- coding: utf-8 -*-"}, ""},
 	}
 	for _, c := range cases {
-		if got := slop(c.lines); got != c.want && !strings.Contains(got, c.want) {
+		got := slop(c.lines)
+		if c.want == "" {
+			if got != "" {
+				t.Errorf("slop(%q) = %q, want no comment", c.lines, got)
+			}
+			continue
+		}
+		if !strings.Contains(got, c.want) {
 			t.Errorf("slop(%q) = %q, want %q", c.lines, got, c.want)
 		}
 	}
@@ -190,6 +197,18 @@ func TestScriptCommentBlocks(t *testing.T) {
 	}
 	if got := scriptCommentBlocks("h.txt", "# note\n"); got != nil {
 		t.Fatalf("a non-script extension made blocks: %v", got)
+	}
+}
+
+func TestScanMeasuredRejectsEmptyLanguages(t *testing.T) {
+	b := defaultBaseline()
+	b.Languages = nil
+	if _, err := scanMeasured(b); err == nil {
+		t.Fatal("an empty languages list passed")
+	}
+	b.Languages = []string{python, shell}
+	if _, err := scanMeasured(b); err != nil {
+		t.Fatalf("a python and shell list failed: %v", err)
 	}
 }
 

@@ -116,6 +116,9 @@ func check() (problems, notes []string, err error) {
 
 // Why: python and shell add comments but no size measures, so they are skipped here.
 func scanMeasured(b *Baseline) (*Scan, error) {
+	if len(b.Languages) == 0 {
+		return nil, fmt.Errorf("%s lists no languages; add \"languages\": [\"go\"] or similar", baselinePath)
+	}
 	langs := slices.DeleteFunc(slices.Clone(b.Languages), func(l string) bool {
 		return l == python || l == shell
 	})
