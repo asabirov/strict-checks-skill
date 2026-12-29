@@ -109,6 +109,7 @@ func TestSlopHashComments(t *testing.T) {
 		{[]string{"# See issue #12"}, "an issue number"},
 		{[]string{"# /// script", "# requires-python = \">=3.11\"", "# ///"}, ""},
 		{[]string{"# Copyright 2026"}, ""},
+		{[]string{"# Copyright 2007 Google, Inc.", "# Licensed to PSF."}, ""},
 		{[]string{"# SPDX-License-Identifier: MIT"}, ""},
 		{[]string{"#!/bin/sh"}, ""},
 		{[]string{"# /// script"}, ""},

@@ -12,7 +12,7 @@ import (
 
 var (
 	toolComment = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore|#!|# -\*- coding:|# coding:|# type:|# noqa|# pylint:|# pyright:|# mypy:|# ruff:|# fmt:|# isort:|# pragma:|# nosec|# shellcheck |# SPDX-License-Identifier:|# Copyright |# ///)`)
-	toolBlock   = regexp.MustCompile(`^(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:|# /// script)`)
+	toolBlock   = regexp.MustCompile(`^(Copyright |# Copyright |Licensed |# Licensed |SPDX-License-Identifier:|Output:|Unordered output:|# /// script)`)
 	whyComment  = regexp.MustCompile(`^(//|/\*+|#) ?Why: \S`)
 	issueNumber = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
 	hunkHeader  = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
