@@ -7,8 +7,7 @@ import (
 	"strings"
 )
 
-// The comment languages the smell check reads beyond Go and TypeScript. Python and
-// shell share the # comment marker, so this file holds both.
+// Why: Python and shell share the # comment marker, so one reader covers both.
 const (
 	python = "python"
 	shell  = "shell"
@@ -21,7 +20,7 @@ var scriptExtensions = map[string]string{
 	".bash": shell,
 }
 
-// toolWords names a decorator whose function's docstring a tool shows to users.
+// Why: a tool shows the docstring of a tool-decorated function to users.
 var toolWords = map[string]bool{
 	"command": true, "group": true, "callback": true, "tool": true, "prompt": true, "resource": true,
 }
@@ -30,7 +29,6 @@ func scriptLanguageOf(file string) string {
 	return scriptExtensions[path.Ext(file)]
 }
 
-// shellShebang reports whether the first line names a shell.
 func shellShebang(first string) bool {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(first), "#!")
 	if !ok {
@@ -56,8 +54,7 @@ func shellShebang(first string) bool {
 	return false
 }
 
-// scriptFiles lists the Python and shell files git knows about, whatever the baseline's
-// languages and files.include say. files.exclude applies.
+// Why: comment slop is checked in scripts whatever the baseline's languages size.
 func scriptFiles(r *Rules) ([]string, error) {
 	out, err := gitFiles(nil)
 	if err != nil {
@@ -79,8 +76,6 @@ func scriptFiles(r *Rules) ([]string, error) {
 	return files, nil
 }
 
-// scriptCommentBlocks builds the comment blocks of a Python or shell file, or nil when
-// the file is neither.
 func scriptCommentBlocks(file, src string) []commentBlock {
 	switch scriptLanguageOf(file) {
 	case python:
@@ -101,9 +96,23 @@ func firstLineOf(src string) string {
 	return src
 }
 
+type commentAccumulator struct {
+	blocks     []commentBlock
+	commentRun bool
+}
+
+func (a *commentAccumulator) add(i int, text string) {
+	if a.commentRun && len(a.blocks) > 0 && a.blocks[len(a.blocks)-1].start+len(a.blocks[len(a.blocks)-1].lines) == i+1 {
+		a.blocks[len(a.blocks)-1].lines = append(a.blocks[len(a.blocks)-1].lines, text)
+		return
+	}
+	a.commentRun = true
+	a.blocks = append(a.blocks, commentBlock{start: i + 1, lines: []string{text}})
+}
+
 type pythonScanner struct {
+	commentAccumulator
 	usesDoc bool
-	blocks  []commentBlock
 
 	triple       string
 	tripleRecord bool
@@ -115,8 +124,6 @@ type pythonScanner struct {
 	funcTool bool
 	header   bool
 	headerAt int
-
-	commentRun bool
 }
 
 type pyBlock struct {
@@ -177,7 +184,7 @@ func (s *pythonScanner) codeLine(i int, raw string) {
 	case trimmed == "":
 		return
 	case strings.HasPrefix(trimmed, "#"):
-		s.addComment(i, trimmed)
+		s.add(i, trimmed)
 		return
 	}
 	for len(s.stack) > 1 && indent < s.stack[len(s.stack)-1].indent {
@@ -210,15 +217,6 @@ func (s *pythonScanner) codeLine(i int, raw string) {
 		return
 	}
 	s.docstring(i, trimmed)
-}
-
-func (s *pythonScanner) addComment(i int, text string) {
-	if s.commentRun && s.blocks[len(s.blocks)-1].start+len(s.blocks[len(s.blocks)-1].lines) == i+1 {
-		s.blocks[len(s.blocks)-1].lines = append(s.blocks[len(s.blocks)-1].lines, text)
-		return
-	}
-	s.commentRun = true
-	s.blocks = append(s.blocks, commentBlock{start: i + 1, lines: []string{text}})
 }
 
 func (s *pythonScanner) docstring(i int, trimmed string) {
@@ -257,7 +255,6 @@ func (s *pythonScanner) startTriple(i int, trimmed, quote string, open, record b
 	s.tripleBody = []string{trimmed[len(quote):]}
 }
 
-// classOrDef reports whether a line opens a function or a class body.
 func classOrDef(line string) (fn, head bool) {
 	switch {
 	case strings.HasPrefix(line, "def "), strings.HasPrefix(line, "async def "):
@@ -277,7 +274,6 @@ func isToolDecor(decor []string) bool {
 	return false
 }
 
-// decorWord returns the last identifier of a decorator, before any call.
 func decorWord(line string) string {
 	t := strings.TrimPrefix(strings.TrimSpace(line), "@")
 	if i := strings.IndexByte(t, '('); i >= 0 {
@@ -289,8 +285,6 @@ func decorWord(line string) string {
 	return t
 }
 
-// bareString reports whether a line is one string literal and nothing else, returning
-// its quote and whether the string stays open past the line.
 func bareString(line string) (quote string, open, bare bool) {
 	if line == "" || line[0] != '\'' && line[0] != '"' {
 		return "", false, false
@@ -314,7 +308,6 @@ func bareString(line string) (quote string, open, bare bool) {
 	return quote, false, true
 }
 
-// findOpenTriple returns a triple-quoted string that a line opens and leaves open.
 func findOpenTriple(line string) (string, bool) {
 	for i := 0; i < len(line); i++ {
 		switch line[i] {
@@ -339,7 +332,6 @@ func findOpenTriple(line string) (string, bool) {
 	return "", false
 }
 
-// scanStringEnd returns the index past the closing quote and whether it closed.
 func scanStringEnd(line string, start int, quote string) (int, bool) {
 	q := quote[len(quote)-1]
 	triple := len(quote) == 3
@@ -362,11 +354,9 @@ func scanStringEnd(line string, start int, quote string) (int, bool) {
 }
 
 type shellScanner struct {
-	blocks   []commentBlock
+	commentAccumulator
 	quote    byte
 	heredocs []heredoc
-
-	commentRun bool
 }
 
 type heredoc struct {
@@ -397,69 +387,84 @@ func (s *shellScanner) line(i int, raw string) {
 	}
 	if s.quote == 0 {
 		if rest := strings.TrimLeft(raw, " \t"); strings.HasPrefix(rest, "#") {
-			s.addComment(i, strings.TrimSpace(rest))
+			s.add(i, strings.TrimSpace(rest))
 			return
 		}
 	}
 	s.scanCode(raw)
 }
 
-func (s *shellScanner) addComment(i int, text string) {
-	if s.commentRun && s.blocks[len(s.blocks)-1].start+len(s.blocks[len(s.blocks)-1].lines) == i+1 {
-		s.blocks[len(s.blocks)-1].lines = append(s.blocks[len(s.blocks)-1].lines, text)
-		return
-	}
-	s.commentRun = true
-	s.blocks = append(s.blocks, commentBlock{start: i + 1, lines: []string{text}})
-}
-
 func (s *shellScanner) scanCode(line string) {
 	for i := 0; i < len(line); i++ {
-		c := line[i]
 		if s.quote != 0 {
-			if c == '\\' && s.quote == '"' {
-				i++
-				continue
-			}
-			if c == s.quote {
-				s.quote = 0
-			}
+			i = s.scanQuote(line, i)
 			continue
 		}
-		switch c {
-		case '\'', '"':
-			s.quote = c
-		case '\\':
-			i++
-		case '#':
-			return
-		case '<':
-			if i+1 < len(line) && line[i+1] == '<' {
-				if w, strip, next, ok := heredocAfter(line, i+2); ok {
-					s.heredocs = append(s.heredocs, heredoc{word: w, stripTabs: strip})
-					i = next - 1
-				}
-			}
-		}
+		i = s.scanUnquoted(line, i)
 	}
 }
 
-// heredocAfter parses the word after << or <<-, returning it and the next index.
+func (s *shellScanner) scanQuote(line string, i int) int {
+	if line[i] == '\\' && s.quote == '"' {
+		return i + 1
+	}
+	if line[i] == s.quote {
+		s.quote = 0
+	}
+	return i
+}
+
+func (s *shellScanner) scanUnquoted(line string, i int) int {
+	switch line[i] {
+	case '\'', '"':
+		s.quote = line[i]
+	case '\\':
+		return i + 1
+	case '#':
+		return len(line)
+	case '<':
+		if i+1 < len(line) && line[i+1] == '<' {
+			if w, strip, next, ok := heredocAfter(line, i+2); ok {
+				s.heredocs = append(s.heredocs, heredoc{word: w, stripTabs: strip})
+				return next - 1
+			}
+		}
+	}
+	return i
+}
+
 func heredocAfter(line string, i int) (word string, stripTabs bool, next int, ok bool) {
 	j := i
-	if j < len(line) && line[j] == '-' {
-		stripTabs = true
-		j++
+	stripTabs, j = heredocStripDash(line, j)
+	j = skipSpaces(line, j)
+	word, j, ok = heredocWord(line, j)
+	if !ok {
+		return "", false, j, false
 	}
+	return word, stripTabs, j, true
+}
+
+func heredocStripDash(line string, j int) (bool, int) {
+	if j < len(line) && line[j] == '-' {
+		return true, j + 1
+	}
+	return false, j
+}
+
+func skipSpaces(line string, j int) int {
 	for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
 		j++
 	}
-	var b strings.Builder
+	return j
+}
+
+func heredocWord(line string, j int) (string, int, bool) {
 	var q byte
 	if j < len(line) && (line[j] == '\'' || line[j] == '"') {
 		q = line[j]
 		j++
 	}
+	var b strings.Builder
 	for j < len(line) {
 		c := line[j]
 		if q != 0 {
@@ -474,7 +479,7 @@ func heredocAfter(line string, i int) (word string, stripTabs bool, next int, ok
 		j++
 	}
 	if b.Len() == 0 {
-		return "", false, j, false
+		return "", j, false
 	}
-	return b.String(), stripTabs, j, true
+	return b.String(), j, true
 }

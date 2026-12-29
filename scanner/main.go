@@ -114,8 +114,7 @@ func check() (problems, notes []string, err error) {
 	return slices.Concat(problems, looser, slop), append(notes, note...), nil
 }
 
-// scanMeasured measures the languages this skill sizes, skipping python and shell,
-// which have comments but no size measures.
+// Why: python and shell add comments but no size measures, so they are skipped here.
 func scanMeasured(b *Baseline) (*Scan, error) {
 	langs := slices.DeleteFunc(slices.Clone(b.Languages), func(l string) bool {
 		return l == python || l == shell

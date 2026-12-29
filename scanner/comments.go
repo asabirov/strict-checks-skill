@@ -54,29 +54,50 @@ func commentProblems(b *Baseline, base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var problems []string
 	langs := slices.DeleteFunc(slices.Clone(b.Languages), func(l string) bool {
 		return l == python || l == shell
 	})
-	if len(langs) > 0 {
-		files, err := listFiles(&rules, langs)
-		if err != nil {
-			return nil, err
-		}
-		for _, lang := range sortedKeys(files) {
-			for _, p := range files[lang] {
-				found, err := fileSlop(p, changed[p], commentBlocks)
-				if err != nil {
-					return nil, err
-				}
-				problems = append(problems, found...)
-			}
-		}
-	}
-	scripts, err := scriptFiles(&rules)
+	var problems []string
+	found, err := languageProblems(&rules, langs, changed)
 	if err != nil {
 		return nil, err
 	}
+	problems = append(problems, found...)
+	found, err = scriptProblems(&rules, changed)
+	if err != nil {
+		return nil, err
+	}
+	problems = append(problems, found...)
+	return problems, nil
+}
+
+func languageProblems(rules *Rules, langs []string, changed map[string]map[int]bool) ([]string, error) {
+	if len(langs) == 0 {
+		return nil, nil
+	}
+	files, err := listFiles(rules, langs)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	for _, lang := range sortedKeys(files) {
+		for _, p := range files[lang] {
+			found, err := fileSlop(p, changed[p], commentBlocks)
+			if err != nil {
+				return nil, err
+			}
+			problems = append(problems, found...)
+		}
+	}
+	return problems, nil
+}
+
+func scriptProblems(rules *Rules, changed map[string]map[int]bool) ([]string, error) {
+	scripts, err := scriptFiles(rules)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
 	for _, p := range scripts {
 		found, err := fileSlop(p, changed[p], func(src string) []commentBlock {
 			return scriptCommentBlocks(p, src)
