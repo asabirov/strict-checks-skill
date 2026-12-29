@@ -11,11 +11,14 @@ import (
 )
 
 var (
-	toolComment = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore|#!|# -\*- coding:|# coding:|# type:|# noqa|# pylint:|# pyright:|# mypy:|# ruff:|# fmt:|# isort:|# pragma:|# nosec|# shellcheck |# SPDX-License-Identifier:|# Copyright |# ///)`)
-	toolBlock   = regexp.MustCompile(`^(Copyright |# Copyright |Licensed |# Licensed |SPDX-License-Identifier:|Output:|Unordered output:|# /// script)`)
-	whyComment  = regexp.MustCompile(`^(//|/\*+|#) ?Why: \S`)
-	issueNumber = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
-	hunkHeader  = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
+	toolComment     = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|/\* c8 ignore|/\* c8 ignore)`)
+	hashToolComment = regexp.MustCompile(`^(#!|# *-\*- *coding[:=]|# *coding[:=]|# type:|# noqa|# pylint:|# pyright:|# mypy:|# ruff:|# fmt:|# isort:|# pragma:|# nosec|# shellcheck |# SPDX-License-Identifier:|# Copyright |# ///)`)
+	toolBlock       = regexp.MustCompile(`^(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:)`)
+	hashToolBlock   = regexp.MustCompile(`^(# Copyright |# Licensed |# SPDX-License-Identifier:|# /// script)`)
+	whyComment      = regexp.MustCompile(`^(//|/\*+) ?Why: \S`)
+	hashWhyComment  = regexp.MustCompile(`^# ?Why: \S`)
+	issueNumber     = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
+	hunkHeader      = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 )
 
 const everyLine = 0
@@ -23,14 +26,20 @@ const everyLine = 0
 type commentBlock struct {
 	lines []string
 	start int
+	end   int
+	hash  bool
 }
 
 func (c commentBlock) touched(changed map[int]bool) bool {
 	if changed[everyLine] {
 		return true
 	}
-	for i := range c.lines {
-		if changed[c.start+i] {
+	end := c.end
+	if end == 0 {
+		end = c.start + len(c.lines) - 1
+	}
+	for i := c.start; i <= end; i++ {
+		if changed[i] {
 			return true
 		}
 	}
@@ -82,7 +91,9 @@ func languageProblems(rules *Rules, langs []string, changed map[string]map[int]b
 	var problems []string
 	for _, lang := range sortedKeys(files) {
 		for _, p := range files[lang] {
-			found, err := fileSlop(p, changed[p], commentBlocks)
+			found, err := fileSlop(p, changed[p], func(src string) ([]commentBlock, error) {
+				return commentBlocks(src), nil
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -99,7 +110,7 @@ func scriptProblems(rules *Rules, changed map[string]map[int]bool) ([]string, er
 	}
 	var problems []string
 	for _, p := range scripts {
-		found, err := fileSlop(p, changed[p], func(src string) []commentBlock {
+		found, err := fileSlop(p, changed[p], func(src string) ([]commentBlock, error) {
 			return scriptCommentBlocks(p, src)
 		})
 		if err != nil {
@@ -110,7 +121,7 @@ func scriptProblems(rules *Rules, changed map[string]map[int]bool) ([]string, er
 	return problems, nil
 }
 
-func fileSlop(path string, changed map[int]bool, blocks func(string) []commentBlock) ([]string, error) {
+func fileSlop(path string, changed map[int]bool, blocks func(string) ([]commentBlock, error)) ([]string, error) {
 	if len(changed) == 0 {
 		return nil, nil
 	}
@@ -119,9 +130,13 @@ func fileSlop(path string, changed map[int]bool, blocks func(string) []commentBl
 	if err != nil {
 		return nil, err
 	}
+	list, err := blocks(string(src))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	var problems []string
-	for _, c := range blocks(string(src)) {
-		if reason := slop(c.lines); reason != "" && c.touched(changed) {
+	for _, c := range list {
+		if reason := slop(c); reason != "" && c.touched(changed) {
 			problems = append(problems, fmt.Sprintf("comment slop at %s:%d: %s", path, c.start, reason))
 		}
 	}
@@ -158,23 +173,27 @@ func firstText(lines []string) string {
 	return ""
 }
 
-func slop(lines []string) string {
-	if toolBlock.MatchString(firstText(lines)) {
+func slop(c commentBlock) string {
+	tb, tc, wc := toolBlock, toolComment, whyComment
+	if c.hash {
+		tb, tc, wc = hashToolBlock, hashToolComment, hashWhyComment
+	}
+	if tb.MatchString(firstText(c.lines)) {
 		return ""
 	}
 	var prose []string
-	for _, l := range lines {
+	for _, l := range c.lines {
 		if issueNumber.MatchString(l) {
 			return "an issue number; put it in the commit message"
 		}
-		if !toolComment.MatchString(l) {
+		if !tc.MatchString(l) {
 			prose = append(prose, l)
 		}
 	}
 	switch {
 	case len(prose) > 1:
 		return fmt.Sprintf("%d comment lines; rename or split the code, or keep one comment line that starts with \"Why: \"", len(prose))
-	case len(prose) == 1 && !whyComment.MatchString(prose[0]):
+	case len(prose) == 1 && !wc.MatchString(prose[0]):
 		return "a comment that says what the code does; rename or split the code, or start the comment with \"Why: \""
 	}
 	return ""

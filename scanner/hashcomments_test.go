@@ -60,8 +60,12 @@ func TestPythonBlocks(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			blocks, err := pythonBlocks(c.src)
+			if err != nil {
+				t.Fatal(err)
+			}
 			got := map[int][]string{}
-			for _, b := range pythonBlocks(c.src) {
+			for _, b := range blocks {
 				got[b.start] = b.lines
 			}
 			if !reflect.DeepEqual(got, c.want) {
@@ -85,8 +89,12 @@ func TestShellBlocks(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			blocks, err := shellBlocks(c.src)
+			if err != nil {
+				t.Fatal(err)
+			}
 			got := map[int][]string{}
-			for _, b := range shellBlocks(c.src) {
+			for _, b := range blocks {
 				got[b.start] = b.lines
 			}
 			if !reflect.DeepEqual(got, c.want) {
@@ -117,7 +125,7 @@ func TestSlopHashComments(t *testing.T) {
 		{[]string{"# -*- coding: utf-8 -*-"}, ""},
 	}
 	for _, c := range cases {
-		got := slop(c.lines)
+		got := slop(commentBlock{lines: c.lines, hash: true})
 		if c.want == "" {
 			if got != "" {
 				t.Errorf("slop(%q) = %q, want no comment", c.lines, got)
@@ -189,14 +197,14 @@ func TestScriptFiles(t *testing.T) {
 }
 
 func TestScriptCommentBlocks(t *testing.T) {
-	if got := scriptCommentBlocks("g", "#!/usr/bin/env python3\nprint(1)\n"); got != nil {
-		t.Fatalf("a python shebang made shell blocks: %v", got)
+	if got, err := scriptCommentBlocks("g", "#!/usr/bin/env python3\nprint(1)\n"); err != nil || got != nil {
+		t.Fatalf("a python shebang made shell blocks: %v %v", got, err)
 	}
-	if got := scriptCommentBlocks("e", "#!/bin/bash\n# note\n"); len(got) != 1 {
-		t.Fatalf("a shell shebang made no blocks: %v", got)
+	if got, err := scriptCommentBlocks("e", "#!/bin/bash\n# note\n"); err != nil || len(got) != 1 {
+		t.Fatalf("a shell shebang made no blocks: %v %v", got, err)
 	}
-	if got := scriptCommentBlocks("h.txt", "# note\n"); got != nil {
-		t.Fatalf("a non-script extension made blocks: %v", got)
+	if got, err := scriptCommentBlocks("h.txt", "# note\n"); err != nil || got != nil {
+		t.Fatalf("a non-script extension made blocks: %v %v", got, err)
 	}
 }
 
