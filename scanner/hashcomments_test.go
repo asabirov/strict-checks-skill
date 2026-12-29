@@ -6,58 +6,14 @@ import (
 	"testing"
 )
 
-func TestPythonBlocks(t *testing.T) {
-	cases := []struct {
-		name string
-		src  string
-		want map[int][]string
-	}{
-		{
-			"comments and docstrings",
-			"# top\n\"\"\"Module.\"\"\"\n\ndef f():\n    \"\"\"Doc.\"\"\"\n    return 1\n",
-			map[int][]string{1: {"# top"}, 2: {"# Module."}, 5: {"# Doc."}},
-		},
-		{
-			"hash inside a triple string is not a comment",
-			"text = \"\"\"\n# not a comment\n\"\"\"\n",
-			map[int][]string{},
-		},
-		{
-			"a triple string that is not a docstring",
-			"x = \"\"\"\n# not a comment\n\"\"\"\n",
-			map[int][]string{},
-		},
-		{
-			"module docstring with __doc__",
-			"\"\"\"Module.\"\"\"\nprint(__doc__)\n",
-			map[int][]string{},
-		},
-		{
-			"tool decorator docstring",
-			"@click.command\ndef f():\n    \"\"\"Shown to users.\"\"\"\n    return 1\n",
-			map[int][]string{},
-		},
-		{
-			"tool decorator with a call",
-			"@app.group()\ndef f():\n    \"\"\"Shown.\"\"\"\n",
-			map[int][]string{},
-		},
-		{
-			"a Why docstring",
-			"def f():\n    \"\"\"Why: the provider.\"\"\"\n",
-			map[int][]string{2: {"# Why: the provider."}},
-		},
-		{
-			"a class docstring is checked",
-			"class C:\n    \"\"\"A container.\"\"\"\n",
-			map[int][]string{2: {"# A container."}},
-		},
-		{
-			"a class with a tool decorator is checked",
-			"@click.group\nclass C:\n    \"\"\"A container.\"\"\"\n",
-			map[int][]string{3: {"# A container."}},
-		},
-	}
+type pythonBlockCase struct {
+	want map[int][]string
+	name string
+	src  string
+}
+
+func checkPythonBlocks(t *testing.T, cases []pythonBlockCase) {
+	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			blocks, err := pythonBlocks(c.src)
@@ -75,17 +31,146 @@ func TestPythonBlocks(t *testing.T) {
 	}
 }
 
+func TestPythonBlocks(t *testing.T) {
+	checkPythonBlocks(t, []pythonBlockCase{
+		{
+			name: "comments and docstrings",
+			src:  "# top\n\"\"\"Module.\"\"\"\n\ndef f():\n    \"\"\"Doc.\"\"\"\n    return 1\n",
+			want: map[int][]string{1: {"# top"}, 2: {"# Module."}, 5: {"# Doc."}},
+		},
+		{
+			name: "hash inside a triple string is not a comment",
+			src:  "text = \"\"\"\n# not a comment\n\"\"\"\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "a triple string that is not a docstring",
+			src:  "x = \"\"\"\n# not a comment\n\"\"\"\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "module docstring with __doc__",
+			src:  "\"\"\"Module.\"\"\"\nprint(__doc__)\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "tool decorator docstring",
+			src:  "@click.command\ndef f():\n    \"\"\"Shown to users.\"\"\"\n    return 1\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "tool decorator with a call",
+			src:  "@app.group()\ndef f():\n    \"\"\"Shown.\"\"\"\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "a Why docstring",
+			src:  "def f():\n    \"\"\"Why: the provider.\"\"\"\n",
+			want: map[int][]string{2: {"# Why: the provider."}},
+		},
+		{
+			name: "a class docstring is checked",
+			src:  "class C:\n    \"\"\"A container.\"\"\"\n",
+			want: map[int][]string{2: {"# A container."}},
+		},
+		{
+			name: "a class with a tool decorator is checked",
+			src:  "@click.group\nclass C:\n    \"\"\"A container.\"\"\"\n",
+			want: map[int][]string{3: {"# A container."}},
+		},
+		{
+			name: "a multiline def header",
+			src:  "def f(\n    x,\n):\n    \"\"\"Doc.\"\"\"\n",
+			want: map[int][]string{4: {"# Doc."}},
+		},
+		{
+			name: "a one-line def body",
+			src:  "def f(): \"\"\"Doc.\"\"\"\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+	})
+}
+
+func TestPythonBlocksMore(t *testing.T) {
+	checkPythonBlocks(t, []pythonBlockCase{
+		{
+			name: "a one-line class body",
+			src:  "class C: \"\"\"Doc.\"\"\"\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a raw docstring",
+			src:  "def f():\n    r\"\"\"Description.\"\"\"\n",
+			want: map[int][]string{2: {"# Description."}},
+		},
+		{
+			name: "a unicode docstring",
+			src:  "def f():\n    u\"Description.\"\n",
+			want: map[int][]string{2: {"# Description."}},
+		},
+		{
+			name: "a parenthesized docstring",
+			src:  "def f():\n    (\"Description.\")\n",
+			want: map[int][]string{2: {"# Description."}},
+		},
+		{
+			name: "a bytes literal is not a docstring",
+			src:  "def f():\n    b\"data\"\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "an f-string is not a docstring",
+			src:  "def f():\n    f\"data\"\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "an escaped triple quote stays in the literal",
+			src:  "x = \"\"\"before \\\"\"\" after\n# not a comment\n\"\"\"\n# real comment\n",
+			want: map[int][]string{4: {"# real comment"}},
+		},
+		{
+			name: "code after a closing quote is scanned",
+			src:  "x = \"\"\"a\n\"\"\" + \"\"\"\n# not a comment\n\"\"\"\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "a docstring that names __doc__ is still a docstring",
+			src:  "\"\"\"Uses __doc__.\"\"\"\n",
+			want: map[int][]string{1: {"# Uses __doc__."}},
+		},
+		{
+			name: "__doc__ in a comment does not exempt the docstring",
+			src:  "# __doc__ here\n\"\"\"Module.\"\"\"\n",
+			want: map[int][]string{1: {"# __doc__ here"}, 2: {"# Module."}},
+		},
+		{
+			name: "a docstring with an inline issue comment keeps its body",
+			src:  "def f():\n    \"\"\"Why: required.\"\"\" # issue #12\n",
+			want: map[int][]string{2: {"# Why: required."}},
+		},
+	})
+}
+
 func TestShellBlocks(t *testing.T) {
 	cases := []struct {
+		want map[int][]string
 		name string
 		src  string
-		want map[int][]string
 	}{
-		{"a whole-line comment", "# does a thing\necho hi\n", map[int][]string{1: {"# does a thing"}}},
-		{"a shebang is a comment line", "#!/bin/sh\necho hi\n", map[int][]string{1: {"#!/bin/sh"}}},
-		{"hash inside a heredoc", "cat <<EOF\n# not a comment\nEOF\n", map[int][]string{}},
-		{"hash inside a multi-line string", "echo \"start\n# not a comment\nend\"\n", map[int][]string{}},
-		{"consecutive comments form one block", "# one\n# two\n", map[int][]string{1: {"# one", "# two"}}},
+		{name: "a whole-line comment", src: "# does a thing\necho hi\n", want: map[int][]string{1: {"# does a thing"}}},
+		{name: "a shebang is a comment line", src: "#!/bin/sh\necho hi\n", want: map[int][]string{1: {"#!/bin/sh"}}},
+		{name: "hash inside a heredoc", src: "cat <<EOF\n# not a comment\nEOF\n", want: map[int][]string{}},
+		{name: "hash inside a multi-line string", src: "echo \"start\n# not a comment\nend\"\n", want: map[int][]string{}},
+		{name: "consecutive comments form one block", src: "# one\n# two\n", want: map[int][]string{1: {"# one", "# two"}}},
+		{name: "a here-string is not a heredoc", src: "cat <<< \"text\"\n# after here-string\n", want: map[int][]string{2: {"# after here-string"}}},
+		{name: "an arithmetic shift is not a heredoc", src: "echo $((1 << 2))\n# after shift\n", want: map[int][]string{2: {"# after shift"}}},
+		{name: "a quoted heredoc delimiter", src: "cat <<\\EOF\n# not a comment\nEOF\n# real comment\n", want: map[int][]string{4: {"# real comment"}}},
+		{name: "a partly quoted delimiter", src: "cat <<E\"OF\"\n# not a comment\nEOF\n", want: map[int][]string{}},
+		{name: "an empty quoted delimiter", src: "cat <<''\n# not a comment\n\n# real comment\n", want: map[int][]string{4: {"# real comment"}}},
+		{name: "a hash in a parameter expansion", src: "echo ${x#y}\n# real comment\n", want: map[int][]string{2: {"# real comment"}}},
+		{name: "a hash inside a word", src: "echo value#suffix\n# real comment\n", want: map[int][]string{2: {"# real comment"}}},
+		{name: "a backslash-newline keeps the word", src: "echo value\\\n#suffix\n# real comment\n", want: map[int][]string{3: {"# real comment"}}},
+		{name: "quotes inside a command substitution", src: "echo \"$(printf \"%s\" \"first\n# not a comment\nlast\")\"\n# real comment\n", want: map[int][]string{4: {"# real comment"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -106,23 +191,24 @@ func TestShellBlocks(t *testing.T) {
 
 func TestSlopHashComments(t *testing.T) {
 	cases := []struct {
-		lines []string
 		want  string
+		lines []string
 	}{
-		{[]string{"# Why: the reason."}, ""},
-		{[]string{"# says what it does"}, "a comment that says what the code does"},
-		{[]string{"# noqa"}, ""},
-		{[]string{"# pylint: disable=all"}, ""},
-		{[]string{"# shellcheck disable=SC2034"}, ""},
-		{[]string{"# See issue #12"}, "an issue number"},
-		{[]string{"# /// script", "# requires-python = \">=3.11\"", "# ///"}, ""},
-		{[]string{"# Copyright 2026"}, ""},
-		{[]string{"# Copyright 2007 Google, Inc.", "# Licensed to PSF."}, ""},
-		{[]string{"# SPDX-License-Identifier: MIT"}, ""},
-		{[]string{"#!/bin/sh"}, ""},
-		{[]string{"# /// script"}, ""},
-		{[]string{"# type: ignore"}, ""},
-		{[]string{"# -*- coding: utf-8 -*-"}, ""},
+		{lines: []string{"# Why: the reason."}, want: ""},
+		{lines: []string{"# says what it does"}, want: "a comment that says what the code does"},
+		{lines: []string{"# noqa"}, want: ""},
+		{lines: []string{"# pylint: disable=all"}, want: ""},
+		{lines: []string{"# shellcheck disable=SC2034"}, want: ""},
+		{lines: []string{"# See issue #12"}, want: "an issue number"},
+		{lines: []string{"# /// script", "# requires-python = \">=3.11\"", "# ///"}, want: ""},
+		{lines: []string{"# Copyright 2026"}, want: ""},
+		{lines: []string{"# Copyright 2007 Google, Inc.", "# Licensed to PSF."}, want: ""},
+		{lines: []string{"# SPDX-License-Identifier: MIT"}, want: ""},
+		{lines: []string{"#!/bin/sh"}, want: ""},
+		{lines: []string{"# /// script"}, want: ""},
+		{lines: []string{"# type: ignore"}, want: ""},
+		{lines: []string{"# -*- coding: utf-8 -*-"}, want: ""},
+		{lines: []string{"# coding=utf-8"}, want: ""},
 	}
 	for _, c := range cases {
 		got := slop(commentBlock{lines: c.lines, hash: true})
@@ -244,5 +330,67 @@ func TestPythonShellOnlyRepoChecksComments(t *testing.T) {
 	}
 	if n := len(problems); n != 1 {
 		t.Fatalf("got %d problems, want only the comment: %q", n, got)
+	}
+}
+
+func TestUnfinishedBlocksReport(t *testing.T) {
+	if _, err := pythonBlocks("x = \"\"\"unfinished\n"); err == nil {
+		t.Fatal("an unfinished python string passed")
+	}
+	if _, err := shellBlocks("cat <<EOF\nbody\n"); err == nil {
+		t.Fatal("an unfinished heredoc passed")
+	}
+	if _, err := shellBlocks("echo \"unfinished\n"); err == nil {
+		t.Fatal("an unfinished quote passed")
+	}
+}
+
+func TestDocstringSpanTouchesOpeningLine(t *testing.T) {
+	blocks, err := pythonBlocks("\"\"\"\nBody.\n\"\"\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blocks) != 1 {
+		t.Fatalf("got %d blocks, want 1", len(blocks))
+	}
+	b := blocks[0]
+	if b.start != 1 || b.end != 3 {
+		t.Fatalf("span %d..%d, want 1..3", b.start, b.end)
+	}
+	for _, line := range []int{1, 2, 3} {
+		if !b.touched(map[int]bool{line: true}) {
+			t.Fatalf("line %d did not touch the docstring", line)
+		}
+	}
+	if b.touched(map[int]bool{5: true}) {
+		t.Fatal("an unrelated line touched the docstring")
+	}
+}
+
+func TestPep723Delimited(t *testing.T) {
+	src := "#!/usr/bin/env python3\n# /// script\n# requires-python = \">=3.11\"\n# ///\n# prose here\n"
+	blocks, err := pythonBlocks(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var starts []int
+	for _, b := range blocks {
+		if slop(b) != "" {
+			starts = append(starts, b.start)
+		}
+	}
+	if !reflect.DeepEqual(starts, []int{5}) {
+		t.Fatalf("slop starts %v, want [5]", starts)
+	}
+}
+
+func TestGoHashExemptionsDoNotLeak(t *testing.T) {
+	goBlock := commentBlock{lines: []string{"/*", "# Copyright 2026", "unrelated prose", "*/"}}
+	if got := slop(goBlock); got == "" {
+		t.Fatal("a Go block with a hash copyright line passed")
+	}
+	hashBlock := commentBlock{lines: []string{"# Copyright 2026"}, hash: true}
+	if got := slop(hashBlock); got != "" {
+		t.Fatalf("a hash copyright block failed: %q", got)
 	}
 }
