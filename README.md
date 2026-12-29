@@ -82,7 +82,7 @@ Then ask your agent, for example: "Add the strict checks to this repository."
 | Network access, once | Fetching the Go modules, the TypeScript compiler, the TypeScript lint tools and the safety tools (osv-scanner, gitleaks) on the first build |
 | pipx | Running the workflow check, only when `.github/workflows` holds a workflow |
 
-The scanner compiles in gocognit v1.2.0 (Go complexity), dupl v1.0.0 (Go duplication) and golang.org/x/tools v0.23.0. It uses the TypeScript compiler 5.9.3. Its own Go code is checked with golangci-lint v2.15.0, configured in `scanner/.golangci.yml`. Its own TypeScript code is checked with ESLint 10.16.0, typescript-eslint 8.74.0, eslint-plugin-eslint-comments 4.8.1 and Prettier 3.10.1, pinned in `scanner/typescript/package.json`. Its dependencies, secrets and workflows are checked with osv-scanner v2.7.1, gitleaks v8.30.1 and zizmor 1.33.1, pinned in the `Makefile`.
+The scanner compiles in gocognit v1.2.0 (Go complexity), dupl v1.0.0 (Go duplication) and golang.org/x/tools v0.23.0. It uses the TypeScript compiler 6.0.3. Its own Go code is checked with golangci-lint v2.15.0, configured in `scanner/.golangci.yml`. Its own TypeScript code is checked with ESLint 10.16.0, typescript-eslint 8.74.0, eslint-plugin-eslint-comments 4.8.1 and Prettier 3.10.1, pinned in `scanner/typescript/package.json`. Its dependencies, secrets and workflows are checked with osv-scanner v2.7.1, gitleaks v8.30.1 and zizmor 1.33.1, pinned in the `Makefile`.
 
 ### Old name
 

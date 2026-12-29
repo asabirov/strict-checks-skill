@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **TypeScript 6.0.3.** The scanner's TypeScript compiler moves from 5.9.3 to 6.0.3, so a template can record 6.0.3 in `.smells.json`. ([PR](https://github.com/asabirov/strict-checks-skill/pull/63))
+
 ## 0.5.1 — 2026-12-21
 
 ### Fixed

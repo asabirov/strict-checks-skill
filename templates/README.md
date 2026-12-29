@@ -57,7 +57,7 @@ These files are the passing configs of two test drives, one Go repo and one Type
        "eslint": "10.16.0",
        "knip": "6.50.0",
        "prettier": "3.10.1",
-       "typescript": "5.9.3",
+       "typescript": "6.0.3",
        "typescript-eslint": "8.74.0",
        "vitest": "5.1.2"
      }
