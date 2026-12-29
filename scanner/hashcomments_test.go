@@ -193,6 +193,26 @@ func TestPythonDocExemption(t *testing.T) {
 			src:  "\"Module.\"\nother__doc__ = 1\n",
 			want: map[int][]string{1: {"# Module."}},
 		},
+		{
+			name: "a non-ASCII letter before __doc__ is not a boundary",
+			src:  "'Doc.'\né__doc__ = 1\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "another non-ASCII letter before __doc__ is not a boundary",
+			src:  "'Doc.'\ncafé__doc__ = 1\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a tool decorator exempts a parenthesized docstring",
+			src:  "@app.command()\ndef f():\n    ('Doc.')\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "a module __doc__ exempts a parenthesized docstring",
+			src:  "(\n 'Doc.'\n)\nprint(__doc__)\n",
+			want: map[int][]string{},
+		},
 	})
 }
 
@@ -222,6 +242,19 @@ func TestShellBlocks(t *testing.T) {
 		{name: "a continued space keeps the token boundary", src: "echo \\\n# real\n", want: map[int][]string{2: {"# real"}}},
 		{name: "a comment inside a command substitution", src: "x=$(echo ok\n# don't\n)\n# real\n", want: map[int][]string{2: {"# don't"}, 4: {"# real"}}},
 		{name: "a heredoc inside a command substitution", src: "x=$(cat <<'EOF'\ndon't\nEOF\n)\n# real\n", want: map[int][]string{5: {"# real"}}},
+		{name: "nested arithmetic parentheses", src: "(( x = ((1)) << 2 ))\n# real\n", want: map[int][]string{2: {"# real"}}},
+		{name: "nested arithmetic inside a substitution", src: "echo $(( (1 + ((2))) << 2 ))\n# real\n", want: map[int][]string{2: {"# real"}}},
+		{name: "grouped arithmetic terms", src: "(( x = (a + b) * (c - d) ))\n# after\n", want: map[int][]string{2: {"# after"}}},
+		{name: "a subshell inside a command substitution", src: "x=\"$( (echo ok)\n# don't\n)\"\n# real\n", want: map[int][]string{2: {"# don't"}, 4: {"# real"}}},
+		{name: "nested subshells keep their comments", src: "x=\"$( (echo hi; (echo bye) )\n# inner\n)\"\n# outer\n", want: map[int][]string{2: {"# inner"}, 4: {"# outer"}}},
+		{name: "two subshells inside a substitution", src: "x=\"$( (echo a)\n(echo b)\n# mid\n)\"\n# real\n", want: map[int][]string{3: {"# mid"}, 5: {"# real"}}},
+		{name: "a heredoc inside a command substitution before an outer heredoc", src: "cat <<OUT $(cat <<IN\ninside\nIN\n)\noutside\nOUT\n# real\n", want: map[int][]string{7: {"# real"}}},
+		{name: "two heredocs in one command", src: "cat <<A <<B\nfirst\nA\nsecond\nB\n# real\n", want: map[int][]string{6: {"# real"}}},
+		{name: "a quoted delimiter continued by backslash-newline", src: "cat <<\"E\\\nOF\"\nbody\nEOF\n# real\n", want: map[int][]string{4: {"# real"}}},
+		{name: "an unquoted delimiter continued by backslash-newline", src: "cat <<E\\\nOF\nbody\nEOF\n# real\n", want: map[int][]string{4: {"# real"}}},
+		{name: "a delimiter word joined across lines", src: "cat <<\"A\\\nB\"\nx\nAB\n# real\n", want: map[int][]string{4: {"# real"}}},
+		{name: "a double parenthesis that is two nested subshells", src: "((gzip -cdfq -- \"$f\" 4>&-; echo $? >&4) 3>&-) 5<&0\n# real\n", want: map[int][]string{2: {"# real"}}},
+		{name: "a nested subshell after a pipe", src: "echo | ((cat) >&-) 5<&0\n# real\n", want: map[int][]string{2: {"# real"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -244,6 +277,7 @@ func TestSlopHashComments(t *testing.T) {
 	cases := []struct {
 		want  string
 		lines []string
+		start int
 	}{
 		{lines: []string{"# Why: the reason."}, want: ""},
 		{lines: []string{"# says what it does"}, want: "a comment that says what the code does"},
@@ -261,9 +295,13 @@ func TestSlopHashComments(t *testing.T) {
 		{lines: []string{"# -*- coding: utf-8 -*-"}, want: ""},
 		{lines: []string{"# coding=utf-8"}, want: ""},
 		{lines: []string{"#\tcoding: utf-8"}, want: ""},
+		{lines: []string{"# encoding: latin-1"}, want: ""},
+		{lines: []string{"# vim: set fileencoding=latin-1 :"}, want: ""},
+		{lines: []string{"# fileencoding: utf-8"}, want: ""},
+		{lines: []string{"# coding: utf-8"}, start: 3, want: "a comment that says what the code does"},
 	}
 	for _, c := range cases {
-		got := slop(commentBlock{lines: c.lines, hash: true})
+		got := slop(commentBlock{lines: c.lines, start: c.start, hash: true})
 		if c.want == "" {
 			if got != "" {
 				t.Errorf("slop(%q) = %q, want no comment", c.lines, got)

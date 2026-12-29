@@ -11,43 +11,42 @@ type heredoc struct {
 	line      int
 }
 
+// Why: command frames hold their own depth and heredocs, so a closing parenthesis or heredoc body never belongs to the wrong frame.
 type shellFrame struct {
-	kind   byte
-	inWord bool
+	heredocs   []heredoc
+	parenDepth int
+	kind       byte
+	inWord     bool
 }
 
 const (
-	shCmd = 'c'
-	shSub = 's'
-	shPe  = '{'
-	shAr  = 'a'
-	shSq  = '\''
-	shDq  = '"'
-	shBt  = '`'
+	shCmd   = 'c'
+	shSub   = 's'
+	shParen = 'p'
+	shBt    = '`'
+	shAr    = 'a'
+	shSq    = '\''
+	shDq    = '"'
+	shPe    = '{'
 )
 
 type shellScanner struct {
+	src      string
 	quoteErr string
 	frames   []shellFrame
-	heredocs []heredoc
 	commentAccumulator
+	pos       int
 	line      int
 	quoteLine int
-}
-
-func newShellScanner() *shellScanner {
-	return &shellScanner{frames: []shellFrame{{kind: shCmd}}}
+	lineStart bool
 }
 
 func shellBlocks(src string) ([]commentBlock, error) {
-	s := newShellScanner()
-	lines := strings.Split(src, "\n")
-	for i, raw := range lines {
-		s.line = i + 1
-		s.lineProcess(i, raw)
-	}
-	if len(s.heredocs) > 0 {
-		return nil, fmt.Errorf("unfinished heredoc %q starting at line %d", s.heredocs[0].word, s.heredocs[0].line)
+	s := &shellScanner{src: src, frames: []shellFrame{{kind: shCmd}}, line: 1, lineStart: true}
+	s.scan()
+	if len(s.frames[0].heredocs) > 0 {
+		h := s.frames[0].heredocs[0]
+		return nil, fmt.Errorf("unfinished heredoc %q starting at line %d", h.word, h.line)
 	}
 	if s.quoteErr != "" {
 		return nil, fmt.Errorf("%s", s.quoteErr)
@@ -58,39 +57,25 @@ func shellBlocks(src string) ([]commentBlock, error) {
 	return s.blocks, nil
 }
 
-func (s *shellScanner) lineProcess(i int, raw string) {
-	if len(s.heredocs) > 0 {
-		s.heredocLine(raw)
-		return
-	}
-	if top := s.top(); (top.kind == shCmd || top.kind == shSub) && !top.inWord {
-		rest := strings.TrimLeft(raw, " \t")
-		if strings.HasPrefix(rest, "#") {
-			s.add(i, strings.TrimSpace(rest))
-			return
-		}
-	}
-	continued := s.scanLine(raw)
-	if !continued {
-		if top := s.top(); top.kind == shCmd || top.kind == shSub {
-			top.inWord = false
+func (s *shellScanner) scan() {
+	for s.pos < len(s.src) {
+		switch s.top().kind {
+		case shCmd, shSub, shParen, shBt:
+			s.scanCmd()
+		case shSq:
+			s.scanSq()
+		case shDq:
+			s.scanDq()
+		case shPe:
+			s.scanPe()
+		case shAr:
+			s.scanAr()
 		}
 	}
 }
 
-func (s *shellScanner) heredocLine(raw string) {
-	h := s.heredocs[0]
-	trimmed := raw
-	if h.stripTabs {
-		trimmed = strings.TrimLeft(trimmed, "\t")
-	}
-	if trimmed != h.word {
-		return
-	}
-	s.heredocs = s.heredocs[1:]
-	if top := s.top(); top.kind == shCmd || top.kind == shSub {
-		top.inWord = false
-	}
+func isCmdKind(kind byte) bool {
+	return kind == shCmd || kind == shSub || kind == shParen || kind == shBt
 }
 
 func (s *shellScanner) top() *shellFrame {
@@ -108,290 +93,358 @@ func (s *shellScanner) pop() {
 	s.frames = s.frames[:len(s.frames)-1]
 }
 
-func (s *shellScanner) scanLine(line string) bool {
-	continued := false
-	for j := 0; j < len(line); j++ {
-		top := s.top()
-		switch top.kind {
-		case shCmd, shSub:
-			var c bool
-			j, c = s.scanCmdText(line, j, top.kind == shSub)
-			if c {
-				continued = true
-			}
-		case shSq:
-			if line[j] == '\'' {
-				s.pop()
-			}
-		case shDq:
-			j = s.scanDq(line, j)
-		case shBt:
-			j = s.scanBt(line, j)
-		case shPe:
-			j = s.scanPe(line, j)
-		case shAr:
-			j = s.scanAr(line, j)
-		}
+// Why: a closed substitution or subshell is one word in the parent command.
+func (s *shellScanner) parentWord() {
+	if isCmdKind(s.top().kind) {
+		s.top().inWord = true
 	}
-	return continued
 }
 
-func (s *shellScanner) scanCmdText(line string, j int, closeParen bool) (int, bool) {
-	c := line[j]
+func (s *shellScanner) scanCmd() {
+	top := s.top()
+	c := s.src[s.pos]
 	switch c {
+	case '\n':
+		s.pos++
+		s.line++
+		s.lineStart = true
+		top.inWord = false
+		s.readHeredocs()
 	case ' ', '\t':
-		s.top().inWord = false
-	case '\\':
-		if j+1 >= len(line) {
-			return j, true
-		}
-		s.top().inWord = true
-		return j + 1, false
-	case '\'', '"', '`':
-		s.top().inWord = true
-		s.push(shellFrame{kind: c})
-	case '$':
-		return s.scanDollarCmd(line, j), false
+		top.inWord = false
+		s.pos++
 	case '#':
-		if !s.top().inWord {
-			return len(line), false
-		}
+		s.hash()
+	case '\\':
+		s.backslash()
+	case '\'', '"':
+		s.push(shellFrame{kind: c})
+		s.lineStart = false
+		s.pos++
+	case '`':
+		s.backtick()
+		s.lineStart = false
+	case '$':
+		s.scanDollar()
+		s.lineStart = false
+	case '(':
+		s.openParen()
+		s.lineStart = false
+	case ')':
+		s.closeParen()
+		s.lineStart = false
 	case '<':
-		return s.scanLess(line, j), false
-	case '(':
-		if j+1 < len(line) && line[j+1] == '(' {
-			s.top().inWord = true
-			s.push(shellFrame{kind: shAr})
-			return j + 1, false
-		}
-		s.top().inWord = false
-	case ')':
-		if closeParen {
-			s.pop()
-			s.top().inWord = true
-			return j, false
-		}
-		s.top().inWord = false
+		s.scanLess()
+		s.lineStart = false
 	case ';', '|', '&', '>':
-		s.top().inWord = false
+		top.inWord = false
+		s.lineStart = false
+		s.pos++
 	default:
-		s.top().inWord = true
+		top.inWord = true
+		s.lineStart = false
+		s.pos++
 	}
-	return j, false
 }
 
-func (s *shellScanner) scanDollarCmd(line string, j int) int {
+func (s *shellScanner) hash() {
+	if !s.top().inWord {
+		if s.lineStart {
+			s.recordComment()
+		} else {
+			s.skipToNewline()
+		}
+		return
+	}
 	s.top().inWord = true
-	if j+1 >= len(line) {
-		return j
-	}
-	switch line[j+1] {
-	case '(':
-		if j+2 < len(line) && line[j+2] == '(' {
-			s.push(shellFrame{kind: shAr})
-			return j + 2
-		}
-		s.push(shellFrame{kind: shSub})
-		return j + 1
-	case '{':
-		s.push(shellFrame{kind: shPe})
-		return j + 1
-	}
-	return j
+	s.lineStart = false
+	s.pos++
 }
 
-func (s *shellScanner) scanLess(line string, j int) int {
-	if j+1 >= len(line) || line[j+1] != '<' {
-		s.top().inWord = false
-		return j
-	}
-	if j+2 < len(line) && line[j+2] == '<' {
-		s.top().inWord = false
-		return j + 2
-	}
-	w, strip, next, quoteOpen, ok := heredocAfter(line, j+2)
-	if ok {
-		if quoteOpen {
-			s.quoteErr = fmt.Sprintf("unfinished quote in heredoc delimiter starting at line %d", s.line)
-		}
-		s.heredocs = append(s.heredocs, heredoc{word: w, stripTabs: strip, line: s.line})
-		s.top().inWord = false
-		return next - 1
-	}
-	s.top().inWord = false
-	return j
+func (s *shellScanner) recordComment() {
+	start := s.pos
+	s.skipToNewline()
+	s.add(s.line-1, strings.TrimSpace(s.src[start:s.pos]))
 }
 
-func (s *shellScanner) scanDq(line string, j int) int {
-	c := line[j]
-	switch c {
-	case '\\':
-		if j+1 < len(line) {
-			return j + 1
-		}
-	case '"':
+func (s *shellScanner) skipToNewline() {
+	for s.pos < len(s.src) && s.src[s.pos] != '\n' {
+		s.pos++
+	}
+}
+
+func (s *shellScanner) backslash() {
+	if s.pos+1 < len(s.src) && s.src[s.pos+1] == '\n' {
+		s.pos += 2
+		s.line++
+		s.lineStart = true
+		return
+	}
+	s.top().inWord = true
+	if s.pos+1 < len(s.src) {
+		s.pos += 2
+	} else {
+		s.pos++
+	}
+	s.lineStart = false
+}
+
+func (s *shellScanner) backtick() {
+	if s.top().kind == shBt {
 		s.pop()
-	case '`':
+		s.parentWord()
+	} else {
 		s.push(shellFrame{kind: shBt})
-	case '$':
-		return s.scanDollarNested(line, j)
 	}
-	return j
+	s.pos++
 }
 
-func (s *shellScanner) scanBt(line string, j int) int {
-	c := line[j]
-	switch c {
-	case '\\':
-		if j+1 < len(line) {
-			return j + 1
-		}
-	case '`':
-		s.pop()
+func (s *shellScanner) openParen() {
+	if s.pos+1 < len(s.src) && s.src[s.pos+1] == '(' && s.dparenArith() {
+		s.push(shellFrame{kind: shAr})
+		s.pos += 2
+		return
 	}
-	return j
+	s.push(shellFrame{kind: shParen})
+	s.pos++
 }
 
-func (s *shellScanner) scanPe(line string, j int) int {
-	c := line[j]
-	switch c {
-	case '}':
-		s.pop()
-	case '$':
-		return s.scanDollarNested(line, j)
-	case '\'', '"', '`':
-		s.push(shellFrame{kind: c})
-	case '\\':
-		if j+1 < len(line) {
-			return j + 1
-		}
-	}
-	return j
-}
-
-func (s *shellScanner) scanAr(line string, j int) int {
-	c := line[j]
-	switch c {
-	case ')':
-		if j+1 < len(line) && line[j+1] == ')' {
-			s.pop()
-			return j + 1
-		}
-	case '$':
-		return s.scanDollarNested(line, j)
-	case '\'', '"', '`':
-		s.push(shellFrame{kind: c})
-	case '\\':
-		if j+1 < len(line) {
-			return j + 1
-		}
-	}
-	return j
-}
-
-func (s *shellScanner) scanDollarNested(line string, j int) int {
-	if j+1 >= len(line) {
-		return j
-	}
-	switch line[j+1] {
-	case '(':
-		if j+2 < len(line) && line[j+2] == '(' {
-			s.push(shellFrame{kind: shAr})
-			return j + 2
-		}
-		s.push(shellFrame{kind: shSub})
-		return j + 1
-	case '{':
-		s.push(shellFrame{kind: shPe})
-		return j + 1
-	}
-	return j
-}
-
-func heredocAfter(line string, i int) (word string, stripTabs bool, next int, quoteOpen bool, ok bool) {
-	j := i
-	stripTabs, j = heredocStripDash(line, j)
-	j = skipSpaces(line, j)
-	word, j, ok, quoteOpen = heredocWord(line, j)
-	if !ok {
-		return "", false, j, false, false
-	}
-	return word, stripTabs, j, quoteOpen, true
-}
-
-func heredocStripDash(line string, j int) (bool, int) {
-	if j < len(line) && line[j] == '-' {
-		return true, j + 1
-	}
-	return false, j
-}
-
-func skipSpaces(line string, j int) int {
-	for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
-		j++
-	}
-	return j
-}
-
-func heredocWord(line string, j int) (string, int, bool, bool) {
-	var b strings.Builder
-	start := j
-	quoted := false
-	openQuote := false
-	for j < len(line) {
-		switch line[j] {
+// Why: bash parses "((...))" as arithmetic only when the matching ')' is followed by ')'; otherwise it is two nested subshells (parse_arith_cmd).
+func (s *shellScanner) dparenArith() bool {
+	i := s.pos + 2
+	depth := 0
+	for i < len(s.src) {
+		switch s.src[i] {
 		case '\\':
-			quoted = true
-			j = heredocBackslash(&b, line, j)
-		case '\'', '"':
-			quoted = true
-			j, openQuote = heredocQuoted(&b, line, j)
-		case ' ', '\t', ';', '|', '&', '<', '>', '(', ')':
-			word, next, ok := heredocWordDone(b.String(), j, start, quoted)
-			return word, next, ok, openQuote
+			i += 2
+		case '\'':
+			i = s.skipLookaheadQuote(i, '\'')
+		case '"':
+			i = s.skipLookaheadQuote(i, '"')
+		case '(':
+			depth++
+			i++
+		case ')':
+			if depth == 0 {
+				return i+1 < len(s.src) && s.src[i+1] == ')'
+			}
+			depth--
+			i++
 		default:
-			b.WriteByte(line[j])
-			j++
+			i++
 		}
 	}
-	word, next, ok := heredocWordDone(b.String(), j, start, quoted)
-	return word, next, ok, openQuote
+	return false
 }
 
-func heredocWordDone(word string, j, start int, quoted bool) (string, int, bool) {
-	if j == start && !quoted {
-		return "", j, false
-	}
-	return word, j, true
-}
-
-func heredocBackslash(b *strings.Builder, line string, j int) int {
-	if j+1 < len(line) {
-		b.WriteByte(line[j+1])
-		return j + 2
-	}
-	return j + 1
-}
-
-func heredocQuoted(b *strings.Builder, line string, j int) (int, bool) {
-	q := line[j]
-	j++
-	for j < len(line) && line[j] != q {
-		c := line[j]
-		if c == '\\' && q == '"' && j+1 < len(line) && isDqEscape(line[j+1]) {
-			b.WriteByte(line[j+1])
-			j += 2
+func (s *shellScanner) skipLookaheadQuote(i int, q byte) int {
+	i++
+	for i < len(s.src) && s.src[i] != q {
+		if s.src[i] == '\\' && q == '"' {
+			i += 2
 			continue
 		}
-		b.WriteByte(c)
-		j++
+		i++
 	}
-	if j >= len(line) {
-		return j, true
-	}
-	return j + 1, false
+	return i + 1
 }
 
-func isDqEscape(c byte) bool {
-	return c == '$' || c == '`' || c == '"' || c == '\\'
+func (s *shellScanner) closeParen() {
+	top := s.top()
+	if top.kind == shSub || top.kind == shParen {
+		if top.parenDepth == 0 {
+			s.pop()
+			s.parentWord()
+		} else {
+			top.parenDepth--
+		}
+	} else {
+		top.inWord = true
+	}
+	s.pos++
+}
+
+func (s *shellScanner) scanSq() {
+	if s.src[s.pos] == '\n' {
+		s.line++
+		s.lineStart = true
+	}
+	if s.src[s.pos] == '\'' {
+		s.pop()
+		s.parentWord()
+	}
+	s.pos++
+}
+
+func (s *shellScanner) scanDq() {
+	switch s.src[s.pos] {
+	case '\n':
+		s.line++
+		s.lineStart = true
+		s.pos++
+	case '\\':
+		s.dqBackslash()
+	case '"':
+		s.pop()
+		s.parentWord()
+		s.pos++
+	case '`':
+		s.push(shellFrame{kind: shBt})
+		s.pos++
+	case '$':
+		s.scanDollar()
+	default:
+		s.pos++
+	}
+}
+
+func (s *shellScanner) dqBackslash() {
+	if s.pos+1 < len(s.src) {
+		s.pos += 2
+	} else {
+		s.pos++
+	}
+}
+
+func (s *shellScanner) scanPe() {
+	switch s.src[s.pos] {
+	case '\n':
+		s.line++
+		s.lineStart = true
+		s.pos++
+	case '}':
+		s.pop()
+		s.pos++
+	case '$':
+		s.scanDollar()
+	case '\'', '"':
+		s.push(shellFrame{kind: s.src[s.pos]})
+		s.pos++
+	case '`':
+		s.push(shellFrame{kind: shBt})
+		s.pos++
+	case '\\':
+		s.dqBackslash()
+	default:
+		s.pos++
+	}
+}
+
+func (s *shellScanner) scanAr() {
+	switch s.src[s.pos] {
+	case '\n':
+		s.line++
+		s.lineStart = true
+		s.pos++
+	case '(':
+		s.top().parenDepth++
+		s.pos++
+	case ')':
+		switch {
+		case s.top().parenDepth > 0:
+			s.top().parenDepth--
+			s.pos++
+		case s.pos+1 < len(s.src) && s.src[s.pos+1] == ')':
+			s.pop()
+			s.parentWord()
+			s.pos += 2
+		default:
+			s.pos++
+		}
+	case '$':
+		s.scanDollar()
+	case '\'', '"':
+		s.push(shellFrame{kind: s.src[s.pos]})
+		s.pos++
+	case '`':
+		s.push(shellFrame{kind: shBt})
+		s.pos++
+	case '\\':
+		s.dqBackslash()
+	default:
+		s.pos++
+	}
+}
+
+// Why: one dispatch handles $(), $(( )) and ${ } so each is marked a word once.
+func (s *shellScanner) scanDollar() {
+	s.top().inWord = true
+	if s.pos+1 >= len(s.src) {
+		s.pos++
+		return
+	}
+	switch s.src[s.pos+1] {
+	case '(':
+		if s.pos+2 < len(s.src) && s.src[s.pos+2] == '(' {
+			s.push(shellFrame{kind: shAr})
+			s.pos += 3
+			return
+		}
+		s.push(shellFrame{kind: shSub})
+		s.pos += 2
+	case '{':
+		s.push(shellFrame{kind: shPe})
+		s.pos += 2
+	default:
+		s.pos++
+	}
+}
+
+func (s *shellScanner) scanLess() {
+	top := s.top()
+	if s.pos+1 >= len(s.src) || s.src[s.pos+1] != '<' {
+		top.inWord = false
+		s.pos++
+		return
+	}
+	if s.pos+2 < len(s.src) && s.src[s.pos+2] == '<' {
+		top.inWord = false
+		s.pos += 3
+		return
+	}
+	word, strip, next, quoteOpen, ok := heredocAfter(s.src, s.pos+2)
+	if !ok {
+		top.inWord = false
+		s.pos = next
+		return
+	}
+	if quoteOpen {
+		s.quoteErr = fmt.Sprintf("unfinished quote in heredoc delimiter starting at line %d", s.line)
+	}
+	top.heredocs = append(top.heredocs, heredoc{word: word, stripTabs: strip, line: s.line})
+	s.pos = next
+	top.inWord = false
+}
+
+// Why: read in declaration order so an inner heredoc body is consumed first.
+func (s *shellScanner) readHeredocs() {
+	for len(s.top().heredocs) > 0 {
+		if !s.readHeredocBody(s.top().heredocs[0]) {
+			return
+		}
+		s.top().heredocs = s.top().heredocs[1:]
+	}
+}
+
+func (s *shellScanner) readHeredocBody(h heredoc) bool {
+	for s.pos < len(s.src) {
+		lineEnd := s.pos
+		for lineEnd < len(s.src) && s.src[lineEnd] != '\n' {
+			lineEnd++
+		}
+		line := s.src[s.pos:lineEnd]
+		s.pos = lineEnd
+		if s.pos < len(s.src) && s.src[s.pos] == '\n' {
+			s.pos++
+			s.line++
+			s.lineStart = true
+		}
+		if h.stripTabs {
+			line = strings.TrimLeft(line, "\t")
+		}
+		if line == h.word {
+			return true
+		}
+	}
+	return false
 }

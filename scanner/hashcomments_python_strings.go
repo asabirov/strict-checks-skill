@@ -1,91 +1,44 @@
 package main
 
-type docstring struct {
-	content   int
+import (
+	"unicode"
+)
+
+type pyStringLit struct {
+	content   string
+	start     int
 	end       int
-	tail      int
 	quote     byte
 	triple    bool
 	raw       bool
-	closed    bool
 	isBytes   bool
 	isFString bool
+	closed    bool
 }
 
-func stringLiteral(raw string, j int) (docstring, bool) {
-	var d docstring
-	prefix, q := docStringPrefix(raw, j)
-	if q < 0 {
-		return d, false
-	}
-	setDocPrefix(&d, prefix)
-	d.quote = raw[q]
-	d.triple = q+2 < len(raw) && raw[q+1] == d.quote && raw[q+2] == d.quote
-	d.content = q + 1
-	if d.triple {
-		d.content = q + 3
-	}
-	d.end, d.closed = scanStringEnd(raw, d.content, d.quote, d.triple, d.raw)
-	return d, true
+func isPyIdentStart(r rune) bool {
+	return r == '_' || unicode.IsLetter(r)
 }
 
-func parenCandidate(raw string, j int) bool {
-	m := skipDocSpaces(raw, j+1)
-	if m >= len(raw) {
-		return true
-	}
-	lit, ok := stringLiteral(raw, m)
-	if !ok {
+func isPyIdentChar(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+func isStringPrefix(s string) bool {
+	if s == "" {
 		return false
 	}
-	return !lit.closed
-}
-
-func parseDocstring(raw string, j int) (docstring, bool) {
-	var d docstring
-	paren := false
-	if raw[j] == '(' {
-		paren = true
-		j = skipDocSpaces(raw, j+1)
-		if j >= len(raw) {
-			return d, false
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case 'r', 'u', 'b', 'f', 'R', 'U', 'B', 'F':
+		default:
+			return false
 		}
 	}
-	lit, ok := stringLiteral(raw, j)
-	if !ok {
-		return d, false
-	}
-	d = lit
-	if !d.closed {
-		return d, !paren && d.triple
-	}
-	tail, ok := docTailOK(raw, d, paren)
-	if !ok {
-		return d, false
-	}
-	d.tail = tail
-	return d, true
+	return true
 }
 
-func skipDocSpaces(raw string, j int) int {
-	for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t') {
-		j++
-	}
-	return j
-}
-
-func docStringPrefix(raw string, j int) (string, int) {
-	k := j
-	for k < len(raw) && isStringPrefix(raw[j:k+1]) {
-		k++
-	}
-	if k >= len(raw) || (raw[k] != '\'' && raw[k] != '"') {
-		return raw[j:k], -1
-	}
-	return raw[j:k], k
-}
-
-func setDocPrefix(d *docstring, prefix string) {
+func setDocPrefix(d *pyStringLit, prefix string) {
 	for i := 0; i < len(prefix); i++ {
 		switch prefix[i] {
 		case 'b', 'B':
@@ -98,29 +51,32 @@ func setDocPrefix(d *docstring, prefix string) {
 	}
 }
 
-func docTailOK(raw string, d docstring, paren bool) (int, bool) {
-	m := d.end
-	for m < len(raw) && (raw[m] == ' ' || raw[m] == '\t') {
-		m++
-	}
-	if !paren {
-		switch {
-		case m >= len(raw), raw[m] == '#':
-			return -1, true
-		case raw[m] == ';':
-			return skipDocSpaces(raw, m+1), true
+// Why: raw and plain literals close at the same quote, so one scanner serves both.
+func scanStringEnd(line string, start int, quote byte, triple bool) (int, bool) {
+	i := start
+	for i < len(line) {
+		if line[i] == '\\' {
+			i += 2
+			continue
 		}
-		return -1, false
+		if line[i] != quote {
+			i++
+			continue
+		}
+		if n, ok := quoteEnd(i, line, quote, triple); ok {
+			return i + n, true
+		}
+		i++
 	}
-	if m >= len(raw) || raw[m] != ')' {
-		return -1, false
+	return len(line), false
+}
+
+func quoteEnd(i int, line string, quote byte, triple bool) (int, bool) {
+	if !triple {
+		return 1, true
 	}
-	m = skipDocSpaces(raw, m+1)
-	switch {
-	case m >= len(raw), raw[m] == '#':
-		return -1, true
-	case raw[m] == ';':
-		return skipDocSpaces(raw, m+1), true
+	if i+2 < len(line) && line[i+1] == quote && line[i+2] == quote {
+		return 3, true
 	}
-	return -1, false
+	return 0, false
 }

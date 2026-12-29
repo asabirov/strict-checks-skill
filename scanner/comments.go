@@ -11,14 +11,15 @@ import (
 )
 
 var (
-	toolComment     = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
-	hashToolComment = regexp.MustCompile(`^(#!|#[ \t]*-\*-[ \t]*coding[:=]|#[ \t]*coding[:=]|# type:|# noqa|# pylint:|# pyright:|# mypy:|# ruff:|# fmt:|# isort:|# pragma:|# nosec|# shellcheck |# SPDX-License-Identifier:|# Copyright |# ///)`)
-	toolBlock       = regexp.MustCompile(`^(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:)`)
-	hashToolBlock   = regexp.MustCompile(`^(# Copyright |# Licensed |# SPDX-License-Identifier:|# /// script)`)
-	whyComment      = regexp.MustCompile(`^(//|/\*+) ?Why: \S`)
-	hashWhyComment  = regexp.MustCompile(`^# ?Why: \S`)
-	issueNumber     = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
-	hunkHeader      = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
+	toolComment       = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
+	hashToolComment   = regexp.MustCompile(`^(#!|# type:|# noqa|# pylint:|# pyright:|# mypy:|# ruff:|# fmt:|# isort:|# pragma:|# nosec|# shellcheck |# SPDX-License-Identifier:|# Copyright |# ///)`)
+	hashCodingComment = regexp.MustCompile(`^#.*coding[:=]`)
+	toolBlock         = regexp.MustCompile(`^(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:)`)
+	hashToolBlock     = regexp.MustCompile(`^(# Copyright |# Licensed |# SPDX-License-Identifier:|# /// script)`)
+	whyComment        = regexp.MustCompile(`^(//|/\*+) ?Why: \S`)
+	hashWhyComment    = regexp.MustCompile(`^# ?Why: \S`)
+	issueNumber       = regexp.MustCompile(`#\d+\b|/(issues|pull)/\d+`)
+	hunkHeader        = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 )
 
 const everyLine = 0
@@ -182,13 +183,14 @@ func slop(c commentBlock) string {
 		return ""
 	}
 	var prose []string
-	for _, l := range c.lines {
+	for i, l := range c.lines {
 		if issueNumber.MatchString(l) {
 			return "an issue number; put it in the commit message"
 		}
-		if !tc.MatchString(l) {
-			prose = append(prose, l)
+		if tc.MatchString(l) || (c.hash && c.start+i <= 2 && hashCodingComment.MatchString(l)) {
+			continue
 		}
+		prose = append(prose, l)
 	}
 	switch {
 	case len(prose) > 1:

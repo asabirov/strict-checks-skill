@@ -3,464 +3,439 @@ package main
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
+const (
+	tkString  = 's'
+	tkName    = 'n'
+	tkOp      = 'o'
+	tkComment = 'c'
+	tkNewline = 'N'
+	tkIndent  = 'I'
+	tkDedent  = 'D'
+)
+
+type pyToken struct {
+	lit  *pyStringLit
+	text string
+	line int
+	kind byte
+}
+
+// Why: a docstring opens only a module, class or function body, never an if or for body.
 type pyBlock struct {
-	indent int
-	first  bool
-	tool   bool
+	tool  bool
+	first bool
+	doc   bool
 }
 
-type pyHeader struct {
-	indent  int
-	bracket int
-	tool    bool
+type pyLexer struct {
+	err       error
+	src       string
+	indents   []int
+	toks      []pyToken
+	pos       int
+	line      int
+	depth     int
+	lineStart bool
 }
 
-type pyPending struct {
-	indent int
-	tool   bool
+func tokenizePython(src string) ([]pyToken, error) {
+	l := &pyLexer{src: src}
+	l.run()
+	return l.toks, l.err
 }
 
-type pyString struct {
-	body   []string
-	start  int
-	indent int
-	quote  byte
-	triple bool
-	raw    bool
-	record bool
-	resume byte
+func (l *pyLexer) run() {
+	l.indents = []int{0}
+	l.line = 1
+	l.lineStart = true
+	for l.pos < len(l.src) {
+		indent := 0
+		for l.pos < len(l.src) && (l.src[l.pos] == ' ' || l.src[l.pos] == '\t') {
+			indent++
+			l.pos++
+		}
+		if l.pos >= len(l.src) {
+			break
+		}
+		if l.src[l.pos] == '\n' {
+			l.pos++
+			l.line++
+			l.lineStart = true
+			continue
+		}
+		if l.src[l.pos] == '#' {
+			l.emitComment()
+			l.skipToNewline()
+			l.lineStart = true
+			continue
+		}
+		l.emitIndents(indent)
+		l.scanTokens()
+		l.toks = append(l.toks, pyToken{kind: tkNewline, line: l.line})
+		l.lineStart = true
+	}
+	for len(l.indents) > 1 {
+		l.indents = l.indents[:len(l.indents)-1]
+		l.toks = append(l.toks, pyToken{kind: tkDedent, line: l.line})
+	}
 }
 
-type parenDoc struct {
-	body   []string
-	start  int
-	indent int
-	wait   bool
+func (l *pyLexer) emitComment() {
+	start := l.pos
+	l.skipToNewline()
+	l.toks = append(l.toks, pyToken{kind: tkComment, text: l.src[start:l.pos], line: l.line})
 }
 
-type pythonScanner struct {
-	header  *pyHeader
-	pending *pyPending
-	str     *pyString
-	paren   *parenDoc
-	stack   []pyBlock
-	decor   []string
+func (l *pyLexer) skipToNewline() {
+	for l.pos < len(l.src) && l.src[l.pos] != '\n' {
+		l.pos++
+	}
+}
+
+func (l *pyLexer) emitIndents(indent int) {
+	if indent > l.indents[len(l.indents)-1] {
+		l.indents = append(l.indents, indent)
+		l.toks = append(l.toks, pyToken{kind: tkIndent, line: l.line})
+		return
+	}
+	for len(l.indents) > 1 && indent < l.indents[len(l.indents)-1] {
+		l.indents = l.indents[:len(l.indents)-1]
+		l.toks = append(l.toks, pyToken{kind: tkDedent, line: l.line})
+	}
+}
+
+func (l *pyLexer) scanTokens() {
+	for l.pos < len(l.src) {
+		c := l.src[l.pos]
+		switch c {
+		case ' ', '\t':
+			l.pos++
+		case '\n':
+			if l.takeNewline() {
+				return
+			}
+		case '#':
+			if l.lineStart {
+				l.emitComment()
+			}
+			l.skipToNewline()
+		case '\\':
+			l.takeContinuation()
+		case '\'', '"':
+			l.litToken("")
+		default:
+			l.takeNameOrOp()
+		}
+	}
+}
+
+func (l *pyLexer) takeNewline() bool {
+	l.pos++
+	l.line++
+	l.lineStart = true
+	return l.depth == 0
+}
+
+func (l *pyLexer) takeContinuation() {
+	l.pos++
+	l.lineStart = false
+	if l.pos < len(l.src) && l.src[l.pos] == '\n' {
+		l.pos++
+		l.line++
+		l.lineStart = true
+	}
+}
+
+func (l *pyLexer) takeNameOrOp() {
+	r, _ := utf8.DecodeRuneInString(l.src[l.pos:])
+	if isPyIdentStart(r) {
+		l.nameToken()
+	} else {
+		l.opToken()
+	}
+}
+
+func (l *pyLexer) opToken() {
+	c := l.src[l.pos]
+	switch c {
+	case '(', '[', '{':
+		l.depth++
+	case ')', ']', '}':
+		l.depth--
+	}
+	l.toks = append(l.toks, pyToken{kind: tkOp, text: string(c), line: l.line})
+	l.pos++
+	l.lineStart = false
+}
+
+func (l *pyLexer) nameToken() {
+	start := l.pos
+	for l.pos < len(l.src) {
+		r, size := utf8.DecodeRuneInString(l.src[l.pos:])
+		if !isPyIdentChar(r) {
+			break
+		}
+		l.pos += size
+	}
+	name := l.src[start:l.pos]
+	if l.pos < len(l.src) && (l.src[l.pos] == '\'' || l.src[l.pos] == '"') && isStringPrefix(name) {
+		l.litToken(name)
+		return
+	}
+	l.toks = append(l.toks, pyToken{kind: tkName, text: name, line: l.line})
+	l.lineStart = false
+}
+
+func (l *pyLexer) litToken(prefix string) {
+	lit := l.scanString(prefix)
+	if !lit.closed && l.err == nil {
+		l.err = fmt.Errorf("unfinished string starting at line %d", lit.start)
+	}
+	l.toks = append(l.toks, pyToken{kind: tkString, lit: &lit, line: lit.start})
+	l.lineStart = false
+}
+
+func (l *pyLexer) scanString(prefix string) pyStringLit {
+	lit := pyStringLit{quote: l.src[l.pos], start: l.line}
+	setDocPrefix(&lit, prefix)
+	n := 1
+	if l.pos+2 < len(l.src) && l.src[l.pos+1] == lit.quote && l.src[l.pos+2] == lit.quote {
+		lit.triple = true
+		n = 3
+	}
+	start := l.pos + n
+	end, closed := scanStringEnd(l.src, start, lit.quote, lit.triple)
+	lit.closed = closed
+	if closed {
+		lit.content = l.src[start : end-n]
+		l.advanceTo(end)
+	} else {
+		lit.content = l.src[start:]
+		l.advanceTo(len(l.src))
+	}
+	lit.end = l.line
+	return lit
+}
+
+func (l *pyLexer) advanceTo(pos int) {
+	for l.pos < pos {
+		if l.src[l.pos] == '\n' {
+			l.line++
+		}
+		l.pos++
+	}
+}
+
+type pyParser struct {
+	toks  []pyToken
+	stack []pyBlock
+	decor []string
 	commentAccumulator
-	usesDoc bool
+	usesDoc  bool
+	pending  bool
+	pendTool bool
 }
 
 func pythonBlocks(src string) ([]commentBlock, error) {
-	s := &pythonScanner{usesDoc: usesDocInCode(src)}
-	s.stack = []pyBlock{{indent: -1, first: true}}
-	lines := strings.Split(src, "\n")
-	for i, raw := range lines {
-		s.line(i, raw)
+	toks, err := tokenizePython(src)
+	if err != nil {
+		return nil, err
 	}
-	if s.str != nil {
-		return nil, fmt.Errorf("unfinished string starting at line %d", s.str.start)
-	}
-	return s.blocks, nil
+	p := &pyParser{toks: toks, usesDoc: usesDocInTokens(toks)}
+	p.stack = []pyBlock{{first: true, doc: true}}
+	p.walk()
+	return p.blocks, nil
 }
 
-func (s *pythonScanner) line(i int, raw string) {
-	if s.str != nil {
-		s.stringLine(i, raw)
-		return
-	}
-	if s.paren != nil {
-		s.parenLine(i, raw)
-		return
-	}
-	indent := indentOf(raw)
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return
-	}
-	if strings.HasPrefix(trimmed, "#") {
-		s.add(i, trimmed)
-		return
-	}
-	s.codeLine(i, raw, indent, indent)
-}
-
-func (s *pythonScanner) stringLine(i int, raw string) {
-	st := s.str
-	n := 1
-	if st.triple {
-		n = 3
-	}
-	end, closed := scanStringEnd(raw, 0, st.quote, st.triple, st.raw)
-	if st.record {
-		if closed {
-			st.body = append(st.body, raw[:end-n])
-		} else {
-			st.body = append(st.body, raw)
+func usesDocInTokens(toks []pyToken) bool {
+	for _, t := range toks {
+		if t.kind == tkName && t.text == "__doc__" {
+			return true
 		}
-	}
-	if !closed {
-		return
-	}
-	s.str = nil
-	switch st.resume {
-	case 'h':
-		s.resumeHeader(i, raw, st.indent, end)
-	case 'p':
-		s.resumeParen(i, raw, end, st)
-	default:
-		s.recordStringBlock(i, st)
-		s.codeLine(i, raw, st.indent, end)
-	}
-}
-
-func (s *pythonScanner) resumeHeader(i int, raw string, indent, from int) {
-	colon := s.scanChars(i, raw, from, indent, s.header)
-	if colon < 0 {
-		return
-	}
-	h := s.header
-	s.header = nil
-	s.finishHeader(i, raw, h.indent, h.tool, colon)
-}
-
-func (s *pythonScanner) resumeParen(i int, raw string, from int, st *pyString) {
-	p := s.paren
-	p.body = st.body
-	m := skipDocSpaces(raw, from)
-	if m < len(raw) && raw[m] == ')' {
-		s.paren = nil
-		s.emitParenBlock(p, i+1)
-		s.codeLine(i, raw, p.indent, m+1)
-		return
-	}
-	p.wait = true
-}
-
-func (s *pythonScanner) recordStringBlock(i int, st *pyString) {
-	var lines []string
-	for _, b := range st.body {
-		t := strings.TrimSpace(b)
-		if t != "" {
-			lines = append(lines, "# "+t)
-		}
-	}
-	if len(lines) > 0 {
-		s.commentRun = false
-		s.blocks = append(s.blocks, commentBlock{start: st.start, end: i + 1, lines: lines, hash: true})
-	}
-}
-
-func (s *pythonScanner) emitParenBlock(p *parenDoc, end int) {
-	var lines []string
-	for _, b := range p.body {
-		t := strings.TrimSpace(b)
-		if t != "" {
-			lines = append(lines, "# "+t)
-		}
-	}
-	if len(lines) > 0 {
-		s.commentRun = false
-		s.blocks = append(s.blocks, commentBlock{start: p.start, end: end, lines: lines, hash: true})
-	}
-}
-
-func (s *pythonScanner) parenLine(i int, raw string) {
-	p := s.paren
-	j := len(raw) - len(strings.TrimLeft(raw, " \t"))
-	if j < len(raw) && raw[j] == '#' {
-		s.add(i, strings.TrimSpace(raw[j:]))
-		return
-	}
-	if p.wait {
-		if j < len(raw) && raw[j] == ')' {
-			s.paren = nil
-			s.emitParenBlock(p, i+1)
-			s.codeLine(i, raw, p.indent, j+1)
-			return
-		}
-		s.paren = nil
-		s.codeLine(i, raw, p.indent, j)
-		return
-	}
-	if j >= len(raw) {
-		return
-	}
-	if raw[j] == ')' {
-		s.paren = nil
-		s.codeLine(i, raw, p.indent, j)
-		return
-	}
-	lit, ok := stringLiteral(raw, j)
-	if !ok {
-		s.paren = nil
-		s.codeLine(i, raw, p.indent, j)
-		return
-	}
-	s.parenOpenString(i, raw, lit)
-}
-
-func (s *pythonScanner) parenOpenString(i int, raw string, d docstring) {
-	p := s.paren
-	n := 1
-	if d.triple {
-		n = 3
-	}
-	if d.isBytes || d.isFString {
-		s.paren = nil
-		if !d.closed {
-			s.str = &pyString{quote: d.quote, triple: d.triple, raw: d.raw, start: i + 1, indent: p.indent}
-		}
-		s.codeLine(i, raw, p.indent, d.end)
-		return
-	}
-	if !d.closed {
-		s.str = &pyString{quote: d.quote, triple: true, raw: d.raw, record: true, resume: 'p', start: p.start, indent: p.indent, body: []string{raw[d.content:]}}
-		return
-	}
-	body := strings.TrimSpace(raw[d.content : d.end-n])
-	p.body = []string{body}
-	m := skipDocSpaces(raw, d.end)
-	if m < len(raw) && raw[m] == ')' {
-		s.paren = nil
-		s.emitParenBlock(p, i+1)
-		s.codeLine(i, raw, p.indent, m+1)
-		return
-	}
-	p.wait = true
-}
-
-func (s *pythonScanner) codeLine(i int, raw string, indent, from int) {
-	if from == indent {
-		for len(s.stack) > 1 && indent <= s.stack[len(s.stack)-1].indent {
-			s.stack = s.stack[:len(s.stack)-1]
-		}
-		if s.header != nil {
-			s.headerLine(i, raw, indent)
-			return
-		}
-		if s.pending != nil && indent > s.pending.indent {
-			s.stack = append(s.stack, pyBlock{indent: indent, first: true, tool: s.pending.tool})
-			s.pending = nil
-		}
-	}
-	s.scanStatement(i, raw, indent, from)
-}
-
-func (s *pythonScanner) headerLine(i int, raw string, indent int) {
-	colon := s.scanChars(i, raw, indent, indent, s.header)
-	if colon < 0 {
-		return
-	}
-	h := s.header
-	s.header = nil
-	s.finishHeader(i, raw, h.indent, h.tool, colon)
-}
-
-func (s *pythonScanner) finishHeader(i int, raw string, indent int, tool bool, colon int) {
-	rest := colon
-	for rest < len(raw) && (raw[rest] == ' ' || raw[rest] == '\t') {
-		rest++
-	}
-	if rest < len(raw) && raw[rest] != '#' {
-		s.stack = append(s.stack, pyBlock{indent: indent + 1, first: true, tool: tool})
-		s.scanStatement(i, raw, indent+1, rest)
-		return
-	}
-	s.pending = &pyPending{indent: indent, tool: tool}
-}
-
-func (s *pythonScanner) scanStatement(i int, raw string, indent, from int) {
-	j := skipDocSpaces(raw, from)
-	if j >= len(raw) || raw[j] == '#' {
-		return
-	}
-	c := raw[j]
-	if c == '@' {
-		s.decor = append(s.decor, decorWord(raw[j:]))
-		return
-	}
-	if isDefClass(raw, j) {
-		s.defLine(i, raw, j, indent)
-		return
-	}
-	if s.firstStatement(i, raw, indent, j) {
-		return
-	}
-	s.stack[len(s.stack)-1].first = false
-	s.scanChars(i, raw, j, indent, nil)
-}
-
-// Why: the first statement of a block can be a docstring, which the plain statement scan does not recognize.
-func (s *pythonScanner) firstStatement(i int, raw string, indent, j int) bool {
-	first := s.stack[len(s.stack)-1].first
-	if !first {
-		return false
-	}
-	if d, ok := parseDocstring(raw, j); ok {
-		s.docstring(i, raw, indent, d)
-		if d.tail >= 0 {
-			s.scanStatement(i, raw, indent, d.tail)
-		}
-		return true
-	}
-	if raw[j] == '(' && parenCandidate(raw, j) {
-		s.stack[len(s.stack)-1].first = false
-		p := &parenDoc{start: i + 1, indent: indent}
-		s.paren = p
-		s.parenStart(i, raw, j, p)
-		return true
 	}
 	return false
 }
 
-func (s *pythonScanner) parenStart(i int, raw string, j int, p *parenDoc) {
-	m := skipDocSpaces(raw, j+1)
-	if m >= len(raw) {
-		return
+func (p *pyParser) walk() {
+	for i := 0; i < len(p.toks); i++ {
+		switch p.toks[i].kind {
+		case tkComment:
+			p.add(p.toks[i].line-1, p.toks[i].text)
+		case tkIndent:
+			p.stack = append(p.stack, pyBlock{first: true, tool: p.pendTool, doc: p.pending})
+			p.pending = false
+		case tkDedent:
+			p.stack = p.stack[:len(p.stack)-1]
+		case tkNewline:
+		default:
+			i = p.statement(i)
+		}
 	}
-	lit, ok := stringLiteral(raw, m)
-	if !ok {
-		s.paren = nil
-		s.codeLine(i, raw, p.indent, m)
-		return
-	}
-	s.parenOpenString(i, raw, lit)
 }
 
-func (s *pythonScanner) defLine(i int, raw string, j, indent int) {
-	s.stack[len(s.stack)-1].first = false
-	rest := raw[j:]
-	isFunc := strings.HasPrefix(rest, "def ") || strings.HasPrefix(rest, "async def ")
-	tool := isFunc && isToolDecor(s.decor)
-	s.decor = nil
-	s.header = &pyHeader{indent: indent, tool: tool}
-	colon := s.scanChars(i, raw, j, indent, s.header)
+// Why: a comment inside a bracket or parenthesis is still a whole-line comment.
+func (p *pyParser) statement(i int) int {
+	var stmt []pyToken
+	for i < len(p.toks) && p.toks[i].kind != tkNewline {
+		if p.toks[i].kind == tkComment {
+			p.add(p.toks[i].line-1, p.toks[i].text)
+			i++
+			continue
+		}
+		stmt = append(stmt, p.toks[i])
+		i++
+	}
+	p.processLine(stmt)
+	return i
+}
+
+func (p *pyParser) processLine(toks []pyToken) {
+	var cur []pyToken
+	for _, t := range toks {
+		if isOp(t, ";") {
+			p.processStatement(cur)
+			cur = nil
+			continue
+		}
+		cur = append(cur, t)
+	}
+	p.processStatement(cur)
+}
+
+func (p *pyParser) processStatement(stmt []pyToken) {
+	if len(stmt) == 0 {
+		return
+	}
+	top := &p.stack[len(p.stack)-1]
+	switch {
+	case isOp(stmt[0], "@"):
+		top.first = false
+		p.decor = append(p.decor, decorWordToks(stmt))
+	case isDefClass(stmt):
+		top.first = false
+		p.defClass(stmt)
+	default:
+		if !top.first {
+			return
+		}
+		top.first = false
+		if !top.doc {
+			return
+		}
+		if lits, ok := docstringOf(stmt); ok && !p.exempt(top) {
+			p.recordDocstring(stmt, lits)
+		}
+	}
+}
+
+func (p *pyParser) defClass(stmt []pyToken) {
+	tool := isDefToks(stmt) && isToolDecor(p.decor)
+	p.decor = nil
+	colon := headerColon(stmt)
 	if colon < 0 {
 		return
 	}
-	s.header = nil
-	s.finishHeader(i, raw, indent, tool, colon)
+	rest := stmt[colon+1:]
+	if len(rest) == 0 {
+		p.pending = true
+		p.pendTool = tool
+		return
+	}
+	p.stack = append(p.stack, pyBlock{first: true, tool: tool, doc: true})
+	p.processLine(rest)
+	p.stack = p.stack[:len(p.stack)-1]
 }
 
-func (s *pythonScanner) docstring(i int, raw string, indent int, d docstring) {
-	s.stack[len(s.stack)-1].first = false
-	if d.isBytes || d.isFString || s.docExempt() {
-		if !d.closed {
-			s.str = &pyString{quote: d.quote, triple: d.triple, raw: d.raw, start: i + 1, indent: indent}
-		}
-		return
-	}
-	n := 1
-	if d.triple {
-		n = 3
-	}
-	if !d.closed {
-		s.str = &pyString{quote: d.quote, triple: true, raw: d.raw, record: true, start: i + 1, indent: indent, body: []string{raw[d.content:]}}
-		return
-	}
-	body := strings.TrimSpace(raw[d.content : d.end-n])
-	if body == "" {
-		return
-	}
-	s.commentRun = false
-	s.blocks = append(s.blocks, commentBlock{start: i + 1, end: i + 1, lines: []string{"# " + body}, hash: true})
-}
-
-func (s *pythonScanner) docExempt() bool {
-	cur := &s.stack[len(s.stack)-1]
-	if len(s.stack) == 1 && s.usesDoc {
+func (p *pyParser) exempt(b *pyBlock) bool {
+	if len(p.stack) == 1 && p.usesDoc {
 		return true
 	}
-	return cur.tool
+	return b.tool
 }
 
-func (s *pythonScanner) scanChars(i int, raw string, from, indent int, header *pyHeader) int {
-	resume := byte(0)
-	if header != nil {
-		resume = 'h'
+func (p *pyParser) recordDocstring(stmt []pyToken, lits []*pyStringLit) {
+	var body strings.Builder
+	for _, lit := range lits {
+		body.WriteString(lit.content)
 	}
-	j := from
-	for j < len(raw) && s.str == nil {
-		switch raw[j] {
-		case ' ', '\t':
-			j++
-		case '#':
-			return -1
-		case '\\':
-			j += 2
-		case '\'', '"':
-			j = s.scanBareQuote(i, raw, j, indent, resume)
-		case '(', ')', '[', ']', '{', '}':
-			j = s.scanBracket(raw, j, header)
-		case ':':
-			if header != nil && header.bracket <= 0 {
-				return j + 1
-			}
-			j++
-		default:
-			if isIdentStart(raw[j]) {
-				j = s.scanIdent(i, raw, j, indent, resume)
-			} else {
-				j++
-			}
+	p.recordStringBlock(stmt[0].line, stmtEndLine(stmt), body.String())
+}
+
+func (p *pyParser) recordStringBlock(start, end int, content string) {
+	var lines []string
+	for _, t := range strings.Split(content, "\n") {
+		if t = strings.TrimSpace(t); t != "" {
+			lines = append(lines, "# "+t)
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	p.commentRun = false
+	p.blocks = append(p.blocks, commentBlock{start: start, end: end, lines: lines, hash: true})
+}
+
+func isOp(t pyToken, s string) bool {
+	return t.kind == tkOp && t.text == s
+}
+
+func stmtEndLine(stmt []pyToken) int {
+	last := stmt[len(stmt)-1]
+	if last.kind == tkString && last.lit != nil {
+		return last.lit.end
+	}
+	return last.line
+}
+
+func headerColon(stmt []pyToken) int {
+	depth := 0
+	for i, t := range stmt {
+		switch {
+		case isOp(t, "(") || isOp(t, "[") || isOp(t, "{"):
+			depth++
+		case isOp(t, ")") || isOp(t, "]") || isOp(t, "}"):
+			depth--
+		case isOp(t, ":") && depth == 0:
+			return i
 		}
 	}
 	return -1
 }
 
-func (s *pythonScanner) scanBareQuote(i int, raw string, j, indent int, resume byte) int {
-	q := raw[j]
-	triple := j+2 < len(raw) && raw[j+1] == q && raw[j+2] == q
-	n := 1
-	if triple {
-		n = 3
+func isDefClass(stmt []pyToken) bool {
+	if len(stmt) == 0 || stmt[0].kind != tkName {
+		return false
 	}
-	end, closed := scanStringEnd(raw, j+n, q, triple, false)
-	if !closed {
-		s.str = &pyString{quote: q, triple: triple, resume: resume, start: i + 1, indent: indent}
+	if stmt[0].text == "def" || stmt[0].text == "class" {
+		return true
 	}
-	return end
+	return stmt[0].text == "async" && len(stmt) > 1 && stmt[1].kind == tkName && stmt[1].text == "def"
 }
 
-func (s *pythonScanner) scanIdent(i int, raw string, j, indent int, resume byte) int {
-	k := j
-	for k < len(raw) && isIdentChar(raw[k]) {
-		k++
+func isDefToks(stmt []pyToken) bool {
+	if len(stmt) == 0 || stmt[0].kind != tkName {
+		return false
 	}
-	if k >= len(raw) || (raw[k] != '\'' && raw[k] != '"') || !isStringPrefix(raw[j:k]) {
-		return k
+	if stmt[0].text == "def" {
+		return true
 	}
-	q := raw[k]
-	triple := k+2 < len(raw) && raw[k+1] == q && raw[k+2] == q
-	rawStr := strings.ContainsAny(raw[j:k], "rR")
-	n := 1
-	if triple {
-		n = 3
-	}
-	end, closed := scanStringEnd(raw, k+n, q, triple, rawStr)
-	if !closed {
-		s.str = &pyString{quote: q, triple: triple, raw: rawStr, resume: resume, start: i + 1, indent: indent}
-	}
-	return end
+	return stmt[0].text == "async" && len(stmt) > 1 && stmt[1].kind == tkName && stmt[1].text == "def"
 }
 
-func (s *pythonScanner) scanBracket(raw string, j int, header *pyHeader) int {
-	if header == nil {
-		return j + 1
+func decorWordToks(stmt []pyToken) string {
+	var last string
+	for _, t := range stmt[1:] {
+		if isOp(t, "(") {
+			break
+		}
+		if t.kind == tkName {
+			last = t.text
+		}
 	}
-	switch raw[j] {
-	case '(', '[', '{':
-		header.bracket++
-	case ')', ']', '}':
-		header.bracket--
-	}
-	return j + 1
-}
-
-func isDefClass(raw string, j int) bool {
-	rest := raw[j:]
-	return strings.HasPrefix(rest, "def ") || strings.HasPrefix(rest, "async def ") || strings.HasPrefix(rest, "class ")
+	return last
 }
 
 func isToolDecor(decor []string) bool {
@@ -472,13 +447,41 @@ func isToolDecor(decor []string) bool {
 	return false
 }
 
-func decorWord(line string) string {
-	t := strings.TrimPrefix(strings.TrimSpace(line), "@")
-	if i := strings.IndexByte(t, '('); i >= 0 {
-		t = t[:i]
+// Why: a docstring may be parenthesized, so matching outer parens are stripped before checking that every token is a plain string literal.
+func docstringOf(stmt []pyToken) ([]*pyStringLit, bool) {
+	st := stripOuterParens(stmt)
+	if len(st) == 0 {
+		return nil, false
 	}
-	if i := strings.LastIndexByte(t, '.'); i >= 0 {
-		t = t[i+1:]
+	var lits []*pyStringLit
+	for _, t := range st {
+		if t.kind != tkString || t.lit.isBytes || t.lit.isFString {
+			return nil, false
+		}
+		lits = append(lits, t.lit)
 	}
-	return t
+	return lits, true
+}
+
+func stripOuterParens(stmt []pyToken) []pyToken {
+	for len(stmt) >= 2 && isOp(stmt[0], "(") && isOp(stmt[len(stmt)-1], ")") && outerParensMatch(stmt) {
+		stmt = stmt[1 : len(stmt)-1]
+	}
+	return stmt
+}
+
+func outerParensMatch(stmt []pyToken) bool {
+	depth := 0
+	for i, t := range stmt {
+		switch {
+		case isOp(t, "(") || isOp(t, "[") || isOp(t, "{"):
+			depth++
+		case isOp(t, ")") || isOp(t, "]") || isOp(t, "}"):
+			depth--
+		}
+		if depth == 0 {
+			return i == len(stmt)-1
+		}
+	}
+	return false
 }
