@@ -134,6 +134,11 @@ func TestPythonBlocksMore(t *testing.T) {
 			want: map[int][]string{},
 		},
 		{
+			name: "a backslash-continued single-quoted string",
+			src:  "x = 'foo\\\n# not a comment\nbar'\n# real comment\n",
+			want: map[int][]string{4: {"# real comment"}},
+		},
+		{
 			name: "a docstring that names __doc__ is still a docstring",
 			src:  "\"\"\"Uses __doc__.\"\"\"\n",
 			want: map[int][]string{1: {"# Uses __doc__."}},
@@ -165,6 +170,7 @@ func TestShellBlocks(t *testing.T) {
 		{name: "a here-string is not a heredoc", src: "cat <<< \"text\"\n# after here-string\n", want: map[int][]string{2: {"# after here-string"}}},
 		{name: "an arithmetic shift is not a heredoc", src: "echo $((1 << 2))\n# after shift\n", want: map[int][]string{2: {"# after shift"}}},
 		{name: "a quoted heredoc delimiter", src: "cat <<\\EOF\n# not a comment\nEOF\n# real comment\n", want: map[int][]string{4: {"# real comment"}}},
+		{name: "a heredoc with a redirection", src: "cat <<EOF>/dev/null\n# not a comment\nEOF\n# real comment\n", want: map[int][]string{4: {"# real comment"}}},
 		{name: "a partly quoted delimiter", src: "cat <<E\"OF\"\n# not a comment\nEOF\n", want: map[int][]string{}},
 		{name: "an empty quoted delimiter", src: "cat <<''\n# not a comment\n\n# real comment\n", want: map[int][]string{4: {"# real comment"}}},
 		{name: "a hash in a parameter expansion", src: "echo ${x#y}\n# real comment\n", want: map[int][]string{2: {"# real comment"}}},
