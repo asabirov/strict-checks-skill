@@ -3,7 +3,7 @@
     "definitions": "891931fc7fa62394",
     "dupl": "v1.0.0",
     "gocognit": "v1.2.0",
-    "typescript": "5.9.3"
+    "typescript": "6.0.3"
   },
   "languages": [
     "go",
