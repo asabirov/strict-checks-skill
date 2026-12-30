@@ -109,19 +109,30 @@ func scriptProblems(rules *Rules, changed map[string]map[int]bool) ([]string, er
 	if err != nil {
 		return nil, err
 	}
+	pythonFiles, shellFiles, err := splitScripts(scripts, changed)
+	if err != nil {
+		return nil, err
+	}
+	problems, err := shellScriptProblems(shellFiles, changed)
+	if err != nil {
+		return nil, err
+	}
+	found, err := pythonScriptProblems(pythonFiles, changed)
+	if err != nil {
+		return nil, err
+	}
+	return append(problems, found...), nil
+}
+
+func splitScripts(scripts []string, changed map[string]map[int]bool) ([]string, []string, error) {
 	var pythonFiles, shellFiles []string
 	for _, p := range scripts {
 		if len(changed[p]) == 0 {
 			continue
 		}
-		first := ""
-		if scriptLanguageOf(p) == "" {
-			//nolint:gosec // p is a file that git lists in this repository
-			src, err := os.ReadFile(p)
-			if err != nil {
-				return nil, err
-			}
-			first = firstLineOf(string(src))
+		first, err := firstScriptLine(p)
+		if err != nil {
+			return nil, nil, err
 		}
 		switch scriptKind(p, first) {
 		case python:
@@ -130,6 +141,22 @@ func scriptProblems(rules *Rules, changed map[string]map[int]bool) ([]string, er
 			shellFiles = append(shellFiles, p)
 		}
 	}
+	return pythonFiles, shellFiles, nil
+}
+
+func firstScriptLine(p string) (string, error) {
+	if scriptLanguageOf(p) != "" {
+		return "", nil
+	}
+	//nolint:gosec // p is a file that git lists in this repository
+	src, err := os.ReadFile(p)
+	if err != nil {
+		return "", err
+	}
+	return firstLineOf(string(src)), nil
+}
+
+func shellScriptProblems(shellFiles []string, changed map[string]map[int]bool) ([]string, error) {
 	var problems []string
 	for _, p := range shellFiles {
 		found, err := fileSlop(p, changed[p], shellBlocks)
@@ -138,14 +165,20 @@ func scriptProblems(rules *Rules, changed map[string]map[int]bool) ([]string, er
 		}
 		problems = append(problems, found...)
 	}
-	if len(pythonFiles) > 0 {
-		blocks, err := pythonCommentBlocks(pythonFiles)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range pythonFiles {
-			problems = append(problems, slopList(p, changed[p], blocks[p])...)
-		}
+	return problems, nil
+}
+
+func pythonScriptProblems(pythonFiles []string, changed map[string]map[int]bool) ([]string, error) {
+	if len(pythonFiles) == 0 {
+		return nil, nil
+	}
+	blocks, err := pythonCommentBlocks(pythonFiles)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	for _, p := range pythonFiles {
+		problems = append(problems, slopList(p, changed[p], blocks[p])...)
 	}
 	return problems, nil
 }

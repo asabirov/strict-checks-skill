@@ -4,7 +4,7 @@
 # checks dependencies between components, and a component is one or more Go
 # packages. A one-package module has no layers to constrain, so there is no
 # cross-package rule to write. The closest real rule is the vendor allowlist
-# below: the scanner may import only the two external modules it uses, and no
+# below: the scanner may import only the three external modules it uses, and no
 # other outside module. A new dependency then needs a reason and a rule change.
 version: 3
 workdir: .
@@ -22,14 +22,18 @@ components:
     in: .
 
 vendors:
-  # dupl measures duplicated Go code; gocognit measures Go cognitive complexity.
+  # dupl measures duplicated Go code; gocognit measures Go cognitive complexity;
+  # mvdan.cc/sh/v3/syntax reads shell comments.
   dupl:
     in: github.com/mibk/dupl/**
   gocognit:
     in: github.com/uudashr/gocognit
+  syntax:
+    in: mvdan.cc/sh/v3/syntax
 
 deps:
   main:
     canUse:
       - dupl
       - gocognit
+      - syntax
