@@ -1,10 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-30
+
+### Migration
+
+1. If your repository holds Python files, install Python 3 on each machine that runs the smell check, and put `python3` on `PATH`. (See **Python and shell in the comment check**.)
 
 ### Added
 
-- **Python and shell in the comment check.** The smell check now reads `.py`, `.pyi`, `.sh` and `.bash` files, and files with no extension whose first line is a `sh`, `bash`, `dash`, `ksh` or `zsh` shebang, in every repository with a `.smells.json`. A module, class or function docstring counts as a comment; a one-line docstring that starts with `Why: ` passes, as does the docstring of a function whose decorator ends in `command`, `group`, `callback`, `tool`, `prompt` or `resource`. A `#` line inside a multi-line string, a heredoc or a multi-line quoted string is not a comment. The scanner parses shell with the `mvdan.cc/sh/v3` parser and Python with Python's own `tokenize` and `ast` modules, run once as `python3 -I` for all changed Python files, instead of hand-written readers. Checking Python files needs `python3` on `PATH`. The size measures do not change, so no baseline needs a re-measure. ([PR](https://github.com/asabirov/strict-checks-skill/pull/66))
+- **Python and shell in the comment check.** The smell check now also refuses a new Python or shell comment that only says what the code does, in every repository with a `.smells.json`. ([issue](https://github.com/asabirov/strict-checks-skill/issues/65), [PR](https://github.com/asabirov/strict-checks-skill/pull/66))
+  A Python docstring counts as a comment, except on a function that a command-line or tool decorator registers. To keep a comment, start it with `Why: ` and give the reason. The size limits do not change, so you do not need to measure your baseline again.
+
+### Changed
+
+- **A changed Python or shell file must parse.** The smell check fails on a changed Python or shell file that it cannot read, and it names the file and the line. ([issue](https://github.com/asabirov/strict-checks-skill/issues/65), [PR](https://github.com/asabirov/strict-checks-skill/pull/66))
+  It also refuses two shell subshells that open with `((`, which Bash accepts. Write `( (` instead.
 
 ## 0.6.0 — 2026-12-29
 
