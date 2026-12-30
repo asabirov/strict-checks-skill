@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 — 2026-12-30
+
+### Fixed
+
+- **Links to directories.** The smell check skips a link to a directory, such as `.agents/skills`. In 0.7.0, a new or changed link of this kind with no file extension stopped the check with the message `is a directory`. ([issue](https://github.com/asabirov/strict-checks-skill/issues/65))
+
 ## 0.7.0 — 2026-12-30
 
 ### Migration
