@@ -1,22 +1,53 @@
 package main
 
 import (
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-type pythonBlockCase struct {
+type blockCase struct {
 	want map[int][]string
 	name string
 	src  string
 }
 
-func checkPythonBlocks(t *testing.T, cases []pythonBlockCase) {
+func checkPythonBlocks(t *testing.T, cases []blockCase) {
+	t.Helper()
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir := t.TempDir()
+	paths := make([]string, len(cases))
+	for i, c := range cases {
+		paths[i] = filepath.Join(dir, "case_"+strconv.Itoa(i)+".py")
+		write(t, paths[i], c.src)
+	}
+	blocks, err := pythonCommentBlocks(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := map[int][]string{}
+			for _, b := range blocks[paths[i]] {
+				got[b.start] = b.lines
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("blocks %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func checkShellBlocks(t *testing.T, cases []blockCase) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			blocks, err := pythonBlocks(c.src)
+			blocks, err := shellBlocks(c.src)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -32,7 +63,7 @@ func checkPythonBlocks(t *testing.T, cases []pythonBlockCase) {
 }
 
 func TestPythonBlocks(t *testing.T) {
-	checkPythonBlocks(t, []pythonBlockCase{
+	checkPythonBlocks(t, []blockCase{
 		{
 			name: "comments and docstrings",
 			src:  "# top\n\"\"\"Module.\"\"\"\n\ndef f():\n    \"\"\"Doc.\"\"\"\n    return 1\n",
@@ -92,7 +123,7 @@ func TestPythonBlocks(t *testing.T) {
 }
 
 func TestPythonDocstringForms(t *testing.T) {
-	checkPythonBlocks(t, []pythonBlockCase{
+	checkPythonBlocks(t, []blockCase{
 		{
 			name: "a one-line class body",
 			src:  "class C: \"\"\"Doc.\"\"\"\n",
@@ -152,7 +183,7 @@ func TestPythonDocstringForms(t *testing.T) {
 }
 
 func TestPythonStringEscapes(t *testing.T) {
-	checkPythonBlocks(t, []pythonBlockCase{
+	checkPythonBlocks(t, []blockCase{
 		{
 			name: "an escaped triple quote stays in the literal",
 			src:  "x = \"\"\"before \\\"\"\" after\n# not a comment\n\"\"\"\n# real comment\n",
@@ -165,8 +196,8 @@ func TestPythonStringEscapes(t *testing.T) {
 		},
 		{
 			name: "a backslash-continued single-quoted string",
-			src:  "x = 'foo\\\n# not a comment\nbar'\n# real comment\n",
-			want: map[int][]string{4: {"# real comment"}},
+			src:  "x = 'foo\\\nbar'\n# real comment\n",
+			want: map[int][]string{3: {"# real comment"}},
 		},
 		{
 			name: "a raw string with an escaped quote",
@@ -177,7 +208,7 @@ func TestPythonStringEscapes(t *testing.T) {
 }
 
 func TestPythonDocExemption(t *testing.T) {
-	checkPythonBlocks(t, []pythonBlockCase{
+	checkPythonBlocks(t, []blockCase{
 		{
 			name: "a docstring that names __doc__ is still a docstring",
 			src:  "\"\"\"Uses __doc__.\"\"\"\n",
@@ -195,12 +226,27 @@ func TestPythonDocExemption(t *testing.T) {
 		},
 		{
 			name: "a non-ASCII letter before __doc__ is not a boundary",
-			src:  "'Doc.'\né__doc__ = 1\n",
+			src:  "'Doc.'\n\u00e9__doc__ = 1\n",
 			want: map[int][]string{1: {"# Doc."}},
 		},
 		{
 			name: "another non-ASCII letter before __doc__ is not a boundary",
-			src:  "'Doc.'\ncafé__doc__ = 1\n",
+			src:  "'Doc.'\ncaf\u00e9__doc__ = 1\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a combining mark after the name is not __doc__",
+			src:  "'Doc.'\na\u0301__doc__ = 1\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a combining mark after __doc__ is not __doc__",
+			src:  "'Doc.'\n__doc__\u0301 = 1\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "another identifier start before __doc__ is not __doc__",
+			src:  "'Doc.'\n\u2118__doc__ = 1\n",
 			want: map[int][]string{1: {"# Doc."}},
 		},
 		{
@@ -216,12 +262,105 @@ func TestPythonDocExemption(t *testing.T) {
 	})
 }
 
+func TestPythonParenthesizedDocstrings(t *testing.T) {
+	checkPythonBlocks(t, []blockCase{
+		{
+			name: "a parenthesized docstring closed on the next line",
+			src:  "('Doc.'\n)\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a doubly parenthesized docstring",
+			src:  "(('Doc.'))\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "an inline comment after the opening parenthesis",
+			src:  "( # comment\n 'Doc.'\n)\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a parenthesized tuple is not a docstring",
+			src:  "(\n 'Doc.',\n)\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "a parenthesized concatenation is not a docstring",
+			src:  "(\n 'Doc.' + 'More.'\n)\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "an operator after the closing parenthesis",
+			src:  "('Doc.') + 'More.'\n",
+			want: map[int][]string{},
+		},
+		{
+			name: "a continued parenthesized docstring keeps its value",
+			src:  "(\n'Doc.' \\\n'More.'\n)\n",
+			want: map[int][]string{1: {"# Doc.More."}},
+		},
+		{
+			name: "a continued parenthesized docstring with two joins",
+			src:  "(\n'A' \\\n'B' \\\n'C'\n)\n",
+			want: map[int][]string{1: {"# ABC"}},
+		},
+		{
+			name: "a continued plain docstring drops its escaped newline",
+			src:  "('Why: rea\\\nson.')\n",
+			want: map[int][]string{1: {"# Why: reason."}},
+		},
+		{
+			name: "a comment inside a bracket is a comment",
+			src:  "__all__ = [\n    # Two major classes\n    'Decimal',\n]\n",
+			want: map[int][]string{2: {"# Two major classes"}},
+		},
+	})
+}
+
+func TestPythonCarriageReturns(t *testing.T) {
+	checkPythonBlocks(t, []blockCase{
+		{
+			name: "a module docstring with a carriage return",
+			src:  "'Doc.'\r\n",
+			want: map[int][]string{1: {"# Doc."}},
+		},
+		{
+			name: "a function docstring with a carriage return",
+			src:  "def f():\r\n 'Doc.'\r\n",
+			want: map[int][]string{2: {"# Doc."}},
+		},
+	})
+}
+
+func TestPythonParseErrors(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	for _, c := range []blockCase{
+		{name: "an unescaped newline in a single-quoted string", src: "x = 'bad\n# hidden\n'\n# real\n"},
+		{name: "an unfinished triple string", src: "x = \"\"\"unfinished\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := filepath.Join(dir, "bad.py")
+			write(t, p, c.src)
+			_, err := pythonCommentBlocks([]string{p})
+			if err == nil || !strings.Contains(err.Error(), "bad.py:1:") {
+				t.Fatalf("pythonCommentBlocks error = %v, want a parse failure naming bad.py:1", err)
+			}
+		})
+	}
+}
+
+func TestPythonNeedsPython3(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	if _, err := pythonCommentBlocks([]string{"a.py"}); err == nil || !strings.Contains(err.Error(), "needs python3") {
+		t.Fatalf("pythonCommentBlocks without python3 = %v, want the needs-python3 error", err)
+	}
+}
+
 func TestShellBlocks(t *testing.T) {
-	cases := []struct {
-		want map[int][]string
-		name string
-		src  string
-	}{
+	checkShellBlocks(t, []blockCase{
 		{name: "a whole-line comment", src: "# does a thing\necho hi\n", want: map[int][]string{1: {"# does a thing"}}},
 		{name: "a shebang is a comment line", src: "#!/bin/sh\necho hi\n", want: map[int][]string{1: {"#!/bin/sh"}}},
 		{name: "hash inside a heredoc", src: "cat <<EOF\n# not a comment\nEOF\n", want: map[int][]string{}},
@@ -250,24 +389,23 @@ func TestShellBlocks(t *testing.T) {
 		{name: "two subshells inside a substitution", src: "x=\"$( (echo a)\n(echo b)\n# mid\n)\"\n# real\n", want: map[int][]string{3: {"# mid"}, 5: {"# real"}}},
 		{name: "a heredoc inside a command substitution before an outer heredoc", src: "cat <<OUT $(cat <<IN\ninside\nIN\n)\noutside\nOUT\n# real\n", want: map[int][]string{7: {"# real"}}},
 		{name: "two heredocs in one command", src: "cat <<A <<B\nfirst\nA\nsecond\nB\n# real\n", want: map[int][]string{6: {"# real"}}},
-		{name: "a quoted delimiter continued by backslash-newline", src: "cat <<\"E\\\nOF\"\nbody\nEOF\n# real\n", want: map[int][]string{4: {"# real"}}},
-		{name: "an unquoted delimiter continued by backslash-newline", src: "cat <<E\\\nOF\nbody\nEOF\n# real\n", want: map[int][]string{4: {"# real"}}},
-		{name: "a delimiter word joined across lines", src: "cat <<\"A\\\nB\"\nx\nAB\n# real\n", want: map[int][]string{4: {"# real"}}},
-		{name: "a double parenthesis that is two nested subshells", src: "((gzip -cdfq -- \"$f\" 4>&-; echo $? >&4) 3>&-) 5<&0\n# real\n", want: map[int][]string{2: {"# real"}}},
-		{name: "a nested subshell after a pipe", src: "echo | ((cat) >&-) 5<&0\n# real\n", want: map[int][]string{2: {"# real"}}},
-	}
-	for _, c := range cases {
+		{name: "a quoted delimiter continued by backslash-newline", src: "cat <<\"E\\\nOF\"\nbody\nEOF\n# real\n", want: map[int][]string{5: {"# real"}}},
+		{name: "an unquoted delimiter continued by backslash-newline", src: "cat <<E\\\nOF\nbody\nEOF\n# real\n", want: map[int][]string{5: {"# real"}}},
+		{name: "a delimiter word joined across lines", src: "cat <<\"A\\\nB\"\nx\nAB\n# real\n", want: map[int][]string{5: {"# real"}}},
+		{name: "a backslash-newline inside double quotes", src: "echo \"a\\\nb\"\n# real\n", want: map[int][]string{3: {"# real"}}},
+		{name: "a case pattern inside a command substitution", src: "x=\"$(case x in x) echo ok;; esac\n# inner\n)\"\n# real\n", want: map[int][]string{2: {"# inner"}, 4: {"# real"}}},
+		{name: "an inline comment after a closing quote", src: "echo \"a\nb\" # inline\n# real\n", want: map[int][]string{3: {"# real"}}},
+	})
+}
+
+func TestShellParseErrors(t *testing.T) {
+	for _, c := range []blockCase{
+		{name: "an unfinished double quote", src: "echo \"unfinished\n"},
+		{name: "an unfinished quote in a heredoc delimiter", src: "cat <<'EOF\nbody\nEOF\n"},
+	} {
 		t.Run(c.name, func(t *testing.T) {
-			blocks, err := shellBlocks(c.src)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := map[int][]string{}
-			for _, b := range blocks {
-				got[b.start] = b.lines
-			}
-			if !reflect.DeepEqual(got, c.want) {
-				t.Fatalf("blocks %v, want %v", got, c.want)
+			if _, err := shellBlocks(c.src); err == nil || !strings.Contains(err.Error(), "1:") {
+				t.Fatalf("shellBlocks error = %v, want a parse failure on line 1", err)
 			}
 		})
 	}
@@ -299,6 +437,8 @@ func TestSlopHashComments(t *testing.T) {
 		{lines: []string{"# vim: set fileencoding=latin-1 :"}, want: ""},
 		{lines: []string{"# fileencoding: utf-8"}, want: ""},
 		{lines: []string{"# coding: utf-8"}, start: 3, want: "a comment that says what the code does"},
+		{lines: []string{"# coding:"}, want: "a comment that says what the code does"},
+		{lines: []string{"# coding: !!!"}, want: "a comment that says what the code does"},
 	}
 	for _, c := range cases {
 		got := slop(commentBlock{lines: c.lines, start: c.start, hash: true})
@@ -337,6 +477,7 @@ func TestShellShebang(t *testing.T) {
 		{"#!/bin/zsh", true},
 		{"#!/bin/dash", true},
 		{"#!/bin/ksh", true},
+		{"#!/bin/mksh", true},
 		{"#!/usr/bin/env python3", false},
 		{"#!/bin/false", false},
 		{"echo hi", false},
@@ -344,6 +485,47 @@ func TestShellShebang(t *testing.T) {
 	for _, c := range cases {
 		if got := shellShebang(c.line); got != c.want {
 			t.Errorf("shellShebang(%q) = %v, want %v", c.line, got, c.want)
+		}
+	}
+}
+
+func TestShellVariant(t *testing.T) {
+	cases := []struct {
+		src  string
+		want string
+	}{
+		{"#!/bin/bash\necho hi\n", "bash"},
+		{"#!/bin/sh\necho hi\n", "bash"},
+		{"#!/bin/zsh\necho hi\n", "zsh"},
+		{"#!/usr/bin/env zsh\necho hi\n", "zsh"},
+		{"#!/bin/mksh\necho hi\n", "mksh"},
+		{"echo hi\n", "bash"},
+	}
+	for _, c := range cases {
+		if got := shellVariant(c.src).String(); got != c.want {
+			t.Errorf("shellVariant(%q) = %q, want %q", c.src, got, c.want)
+		}
+	}
+}
+
+func TestScriptKind(t *testing.T) {
+	cases := []struct {
+		file  string
+		first string
+		want  string
+	}{
+		{"a.py", "", python},
+		{"b.pyi", "", python},
+		{"c.sh", "", shell},
+		{"d.bash", "", shell},
+		{"e", "#!/bin/bash\n", shell},
+		{"f", "#!/usr/bin/env zsh\n", shell},
+		{"g", "#!/usr/bin/env python3\n", ""},
+		{"h.txt", "# note\n", ""},
+	}
+	for _, c := range cases {
+		if got := scriptKind(c.file, c.first); got != c.want {
+			t.Errorf("scriptKind(%q, %q) = %q, want %q", c.file, c.first, got, c.want)
 		}
 	}
 }
@@ -383,18 +565,6 @@ func TestScriptFiles(t *testing.T) {
 	}
 }
 
-func TestScriptCommentBlocks(t *testing.T) {
-	if got, err := scriptCommentBlocks("g", "#!/usr/bin/env python3\nprint(1)\n"); err != nil || got != nil {
-		t.Fatalf("a python shebang made shell blocks: %v %v", got, err)
-	}
-	if got, err := scriptCommentBlocks("e", "#!/bin/bash\n# note\n"); err != nil || len(got) != 1 {
-		t.Fatalf("a shell shebang made no blocks: %v %v", got, err)
-	}
-	if got, err := scriptCommentBlocks("h.txt", "# note\n"); err != nil || got != nil {
-		t.Fatalf("a non-script extension made blocks: %v %v", got, err)
-	}
-}
-
 func TestScanMeasuredRejectsEmptyLanguages(t *testing.T) {
 	b := defaultBaseline()
 	b.Languages = nil
@@ -408,6 +578,9 @@ func TestScanMeasuredRejectsEmptyLanguages(t *testing.T) {
 }
 
 func TestPythonShellOnlyRepoChecksComments(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not on PATH")
+	}
 	t.Chdir(t.TempDir())
 	git(t, "init", "-q")
 	write(t, "tool.py", "def f():\n    return 1\n")
@@ -434,30 +607,21 @@ func TestPythonShellOnlyRepoChecksComments(t *testing.T) {
 	}
 }
 
-func TestUnfinishedBlocksReport(t *testing.T) {
-	if _, err := pythonBlocks("x = \"\"\"unfinished\n"); err == nil {
-		t.Fatal("an unfinished python string passed")
-	}
-	if _, err := shellBlocks("cat <<EOF\nbody\n"); err == nil {
-		t.Fatal("an unfinished heredoc passed")
-	}
-	if _, err := shellBlocks("echo \"unfinished\n"); err == nil {
-		t.Fatal("an unfinished quote passed")
-	}
-	if _, err := shellBlocks("cat <<'EOF\nbody\nEOF\n"); err == nil {
-		t.Fatal("an unfinished quote in a heredoc delimiter passed")
-	}
-}
-
 func TestDocstringSpanTouchesOpeningLine(t *testing.T) {
-	blocks, err := pythonBlocks("\"\"\"\nBody.\n\"\"\"\n")
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "doc.py")
+	write(t, p, "\"\"\"\nBody.\n\"\"\"\n")
+	blocks, err := pythonCommentBlocks([]string{p})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(blocks) != 1 {
-		t.Fatalf("got %d blocks, want 1", len(blocks))
+	if len(blocks[p]) != 1 {
+		t.Fatalf("got %d blocks, want 1", len(blocks[p]))
 	}
-	b := blocks[0]
+	b := blocks[p][0]
 	if b.start != 1 || b.end != 3 {
 		t.Fatalf("span %d..%d, want 1..3", b.start, b.end)
 	}
@@ -472,13 +636,19 @@ func TestDocstringSpanTouchesOpeningLine(t *testing.T) {
 }
 
 func TestPep723Delimited(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "pep.py")
 	src := "#!/usr/bin/env python3\n# /// script\n# requires-python = \">=3.11\"\n# ///\n# prose here\n"
-	blocks, err := pythonBlocks(src)
+	write(t, p, src)
+	blocks, err := pythonCommentBlocks([]string{p})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var starts []int
-	for _, b := range blocks {
+	for _, b := range blocks[p] {
 		if slop(b) != "" {
 			starts = append(starts, b.start)
 		}

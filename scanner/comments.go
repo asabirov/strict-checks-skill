@@ -13,7 +13,7 @@ import (
 var (
 	toolComment       = regexp.MustCompile(`^(//go:|//line |//export |// \+build |//nolint|//lint:|// Code generated .* DO NOT EDIT\.|// SPDX-License-Identifier:|// Copyright |/// <reference |// eslint-|/\* eslint-|// @ts-expect-error|// @ts-ignore|// @ts-nocheck|// Deprecated: |// prettier-ignore|/\* istanbul ignore|// c8 ignore|/\* c8 ignore)`)
 	hashToolComment   = regexp.MustCompile(`^(#!|# type:|# noqa|# pylint:|# pyright:|# mypy:|# ruff:|# fmt:|# isort:|# pragma:|# nosec|# shellcheck |# SPDX-License-Identifier:|# Copyright |# ///)`)
-	hashCodingComment = regexp.MustCompile(`^#.*coding[:=]`)
+	hashCodingComment = regexp.MustCompile(`^#.*?coding[:=][ \t]*[-_.a-zA-Z0-9]+`)
 	toolBlock         = regexp.MustCompile(`^(Copyright |SPDX-License-Identifier:|Licensed |Output:|Unordered output:)`)
 	hashToolBlock     = regexp.MustCompile(`^(# Copyright |# Licensed |# SPDX-License-Identifier:|# /// script)`)
 	whyComment        = regexp.MustCompile(`^(//|/\*+) ?Why: \S`)
@@ -109,15 +109,43 @@ func scriptProblems(rules *Rules, changed map[string]map[int]bool) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	var problems []string
+	var pythonFiles, shellFiles []string
 	for _, p := range scripts {
-		found, err := fileSlop(p, changed[p], func(src string) ([]commentBlock, error) {
-			return scriptCommentBlocks(p, src)
-		})
+		if len(changed[p]) == 0 {
+			continue
+		}
+		first := ""
+		if scriptLanguageOf(p) == "" {
+			//nolint:gosec // p is a file that git lists in this repository
+			src, err := os.ReadFile(p)
+			if err != nil {
+				return nil, err
+			}
+			first = firstLineOf(string(src))
+		}
+		switch scriptKind(p, first) {
+		case python:
+			pythonFiles = append(pythonFiles, p)
+		case shell:
+			shellFiles = append(shellFiles, p)
+		}
+	}
+	var problems []string
+	for _, p := range shellFiles {
+		found, err := fileSlop(p, changed[p], shellBlocks)
 		if err != nil {
 			return nil, err
 		}
 		problems = append(problems, found...)
+	}
+	if len(pythonFiles) > 0 {
+		blocks, err := pythonCommentBlocks(pythonFiles)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range pythonFiles {
+			problems = append(problems, slopList(p, changed[p], blocks[p])...)
+		}
 	}
 	return problems, nil
 }
@@ -135,13 +163,17 @@ func fileSlop(path string, changed map[int]bool, blocks func(string) ([]commentB
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	return slopList(path, changed, list), nil
+}
+
+func slopList(path string, changed map[int]bool, list []commentBlock) []string {
 	var problems []string
 	for _, c := range list {
 		if reason := slop(c); reason != "" && c.touched(changed) {
 			problems = append(problems, fmt.Sprintf("comment slop at %s:%d: %s", path, c.start, reason))
 		}
 	}
-	return problems, nil
+	return problems
 }
 
 func commentBlocks(src string) []commentBlock {

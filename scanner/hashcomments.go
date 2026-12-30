@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// Why: Python and shell share the # comment marker, so one reader covers both.
 const (
 	python = "python"
 	shell  = "shell"
@@ -20,23 +19,18 @@ var scriptExtensions = map[string]string{
 	".bash": shell,
 }
 
-// Why: a tool shows the docstring of a tool-decorated function to users.
-var toolWords = map[string]bool{
-	"command": true, "group": true, "callback": true, "tool": true, "prompt": true, "resource": true,
-}
-
 func scriptLanguageOf(file string) string {
 	return scriptExtensions[path.Ext(file)]
 }
 
-func shellShebang(first string) bool {
+func shebangInterp(first string) string {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(first), "#!")
 	if !ok {
-		return false
+		return ""
 	}
 	fields := strings.Fields(rest)
 	if len(fields) == 0 {
-		return false
+		return ""
 	}
 	if path.Base(fields[0]) == "env" {
 		fields = fields[1:]
@@ -44,14 +38,31 @@ func shellShebang(first string) bool {
 			fields = fields[1:]
 		}
 		if len(fields) == 0 {
-			return false
+			return ""
 		}
 	}
-	switch path.Base(fields[0]) {
-	case "sh", "bash", "dash", "ksh", "zsh":
+	return path.Base(fields[0])
+}
+
+func shellShebang(first string) bool {
+	switch shebangInterp(first) {
+	case "sh", "bash", "dash", "ksh", "mksh", "zsh":
 		return true
 	}
 	return false
+}
+
+func scriptKind(file string, first string) string {
+	if scriptLanguageOf(file) == python {
+		return python
+	}
+	if scriptLanguageOf(file) == shell {
+		return shell
+	}
+	if path.Ext(file) == "" && shellShebang(first) {
+		return shell
+	}
+	return ""
 }
 
 // Why: comment slop is checked in scripts whatever the baseline's languages size.
@@ -74,19 +85,6 @@ func scriptFiles(r *Rules) ([]string, error) {
 	}
 	sort.Strings(files)
 	return files, nil
-}
-
-func scriptCommentBlocks(file, src string) ([]commentBlock, error) {
-	switch scriptLanguageOf(file) {
-	case python:
-		return pythonBlocks(src)
-	case shell:
-		return shellBlocks(src)
-	}
-	if path.Ext(file) != "" || !shellShebang(firstLineOf(src)) {
-		return nil, nil
-	}
-	return shellBlocks(src)
 }
 
 func firstLineOf(src string) string {

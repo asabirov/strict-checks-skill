@@ -15,7 +15,7 @@ sha256() {
 # The hash is the same on every host: the C locale fixes the file order, and $((...))
 # drops the padding that BSD wc puts before the size.
 source_hash() {
-  (cd "$src" && LC_ALL=C && for f in go.mod go.sum *.go typescript/ts-scan.ts typescript/package.json typescript/bun.lock; do
+  (cd "$src" && LC_ALL=C && for f in go.mod go.sum *.go python_scan.py typescript/ts-scan.ts typescript/package.json typescript/bun.lock; do
     [[ $f == *_test.go ]] && continue
     printf '%s %s\n' "$f" "$(($(wc -c <"$f")))"
     cat "$f"

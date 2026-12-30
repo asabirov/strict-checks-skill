@@ -33,14 +33,15 @@ The deciding fact is that the template Makefiles pin a release of this skill for
 - The comment is one comment line that starts with `Why: `, such as `// Why: `, `# Why: ` or a one-line docstring that starts with `Why: `.
 - The comment is a tool line, such as a build tag, a lint directive, a shebang, a Python coding or type directive, or a PEP 723 `# /// script` block.
 
-Python files are `.py` and `.pyi`. Shell files are `.sh`, `.bash`, and files with no extension whose first line is a shell shebang, such as `bin/smells`. A module, class or function docstring counts as a comment; a triple-quoted string that is not a docstring does not. A `#` line inside a multi-line string, a heredoc or a multi-line quoted string does not count. A module docstring passes when the file uses `__doc__`, and the docstring of a function whose decorator ends in `command`, `group`, `callback`, `tool`, `prompt` or `resource` passes, because a tool shows that text to users.
+Python files are `.py` and `.pyi`. Shell files are `.sh`, `.bash`, and files with no extension whose first line is a shell shebang, such as `bin/smells`. A module, class or function docstring counts as a comment; a triple-quoted string that is not a docstring does not. A `#` line inside a multi-line string, a heredoc or a multi-line quoted string does not count. A module docstring passes when the file uses `__doc__`, and the docstring of a function whose decorator ends in `command`, `group`, `callback`, `tool`, `prompt` or `resource` passes, because a tool shows that text to users. Shell comments come from the `mvdan.cc/sh/v3` parser, and Python comments and docstrings come from Python's own `tokenize` and `ast` modules, run once as `python3 -I` for all changed Python files. It never imports or runs a checked file. Checking Python files needs `python3` on `PATH`; when it is missing, the check fails and says so.
 
-Two other designs were turned down:
+Three other designs were turned down:
 
 - A model that judges each comment. This design does not fit, because the same code must give the same result on each run.
 - A check of all files. With this design, old comments would need a mass cleanup.
+- Hand-written readers of Python and shell. They misread heredocs, multi-line strings and continued lines, which a real parser already knows.
 
-The deciding fact is that the `Why: ` prefix lets a plain text match see the one exception that the rule allows. The rule text is in the backend and frontend skills.
+The deciding fact is that the `Why: ` prefix lets a plain text match see the one exception that the rule allows, and that Python and the shell parser already know their syntax, so the check reads each language the way its own tools do. The rule text is in the backend and frontend skills.
 
 **Not here:** The database checks are in the backend skill. The UI checks are in the frontend skill.
 
@@ -121,6 +122,7 @@ After the install, ask your agent to add the checks. For example: "Add the stric
 | Node.js 22.20 or newer, npm and Git | Installing the skill. Git also lets the check compare with the default branch. |
 | Go 1.26 or newer | Building the scanner on the first run. An older Go downloads the 1.26.5 toolchain. |
 | Bun | Measuring TypeScript, running this repository's tests, and running its TypeScript lint (tsc, ESLint, Prettier) |
+| Python 3 | Checking Python files for comment slop. The check fails and names `python3` when it is missing. |
 | Network access, once | Fetching the Go modules, the TypeScript compiler, the TypeScript lint tools and the safety tools (osv-scanner, gitleaks) on the first build |
 | pipx | Running the workflow check, only when `.github/workflows` holds a workflow |
 
