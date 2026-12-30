@@ -143,7 +143,7 @@ smoke:
 	"$(CURDIR)/bin/smells" check && \
 	cp -R "$(CURDIR)/scanner/testdata/comments/slop" slop && mv slop/slop.ts web/ && \
 	if "$(CURDIR)/bin/smells" check 2>"$$dir/slop.txt"; then echo "the smell check passed on comment slop" >&2; exit 1; fi && \
-	test "$$(grep -c '^smell: comment slop at ' "$$dir/slop.txt")" = 6 || { cat "$$dir/slop.txt" >&2; exit 1; } && \
+	test "$$(grep -c '^smell: comment slop at ' "$$dir/slop.txt")" = 9 || { cat "$$dir/slop.txt" >&2; exit 1; } && \
 	rm -rf slop web/slop.ts && cp -R "$(CURDIR)/scanner/testdata/comments/clean" clean && mv clean/clean.ts web/ && \
 	"$(CURDIR)/bin/smells" check
 

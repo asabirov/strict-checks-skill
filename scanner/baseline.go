@@ -259,7 +259,7 @@ func runBaseline() error {
 	if err != nil {
 		return err
 	}
-	s, err := scan(b)
+	s, err := scanMeasured(b)
 	if err != nil {
 		return err
 	}

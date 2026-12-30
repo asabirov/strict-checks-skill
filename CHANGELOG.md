@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Python and shell in the comment check.** The smell check now reads `.py`, `.pyi`, `.sh` and `.bash` files, and files with no extension whose first line is a `sh`, `bash`, `dash`, `ksh` or `zsh` shebang, in every repository with a `.smells.json`. A module, class or function docstring counts as a comment; a one-line docstring that starts with `Why: ` passes, as does the docstring of a function whose decorator ends in `command`, `group`, `callback`, `tool`, `prompt` or `resource`. A `#` line inside a multi-line string, a heredoc or a multi-line quoted string is not a comment. The scanner parses shell with the `mvdan.cc/sh/v3` parser and Python with Python's own `tokenize` and `ast` modules, run once as `python3 -I` for all changed Python files, instead of hand-written readers. Checking Python files needs `python3` on `PATH`. The size measures do not change, so no baseline needs a re-measure. ([PR](https://github.com/asabirov/strict-checks-skill/pull/66))
+
 ## 0.6.0 — 2026-12-29
 
 ### Changed

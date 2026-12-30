@@ -100,7 +100,7 @@ func check() (problems, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	s, err := scan(b)
+	s, err := scanMeasured(b)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -112,6 +112,28 @@ func check() (problems, notes []string, err error) {
 		return nil, nil, err
 	}
 	return slices.Concat(problems, looser, slop), append(notes, note...), nil
+}
+
+// Why: python and shell add comments but no size measures, so they are skipped here.
+func scanMeasured(b *Baseline) (*Scan, error) {
+	if len(b.Languages) == 0 {
+		return nil, fmt.Errorf("%s lists no languages; add \"languages\": [\"go\"] or similar", baselinePath)
+	}
+	accepted := []string{golang, python, shell, typescript}
+	for _, l := range b.Languages {
+		if !slices.Contains(accepted, l) {
+			return nil, fmt.Errorf("%s lists the language %q, but this skill accepts only %s", baselinePath, l, strings.Join(accepted, ", "))
+		}
+	}
+	langs := slices.DeleteFunc(slices.Clone(b.Languages), func(l string) bool {
+		return l == python || l == shell
+	})
+	if len(langs) == 0 {
+		return newScan(), nil
+	}
+	scanned := *b
+	scanned.Languages = langs
+	return scan(&scanned)
 }
 
 func writeJSON(w io.Writer, v any) error {

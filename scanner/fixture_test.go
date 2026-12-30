@@ -414,6 +414,70 @@ func TestNewFunctionTakesFreedCap(t *testing.T) {
 	}
 }
 
+func TestRunBaselineAcceptsCommentLanguages(t *testing.T) {
+	t.Chdir(t.TempDir())
+	git(t, "init", "-q")
+	write(t, "go.mod", "module a\n")
+	write(t, "a.go", "package a\n\nfunc A() int { return 1 }\n")
+	write(t, "b.py", "def b():\n    return 1\n")
+	write(t, "c.sh", "echo hi\n")
+	write(t, baselinePath, "{\"languages\":[\"go\",\"python\",\"shell\"],\"files\":{\"include\":[\"*.go\",\"*.py\",\"*.sh\"]}}\n")
+	if err := runBaseline(); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(candidatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Baseline
+	if err := json.Unmarshal(src, &c); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.Languages, ","); got != "go,python,shell" {
+		t.Fatalf("candidate languages %q, want go,python,shell", got)
+	}
+	if id := pythonShellCap(&c); id != "" {
+		t.Fatalf("candidate holds a size value for a Python or shell file: %s", id)
+	}
+}
+
+func TestRunBaselineAcceptsPythonAlone(t *testing.T) {
+	t.Chdir(t.TempDir())
+	git(t, "init", "-q")
+	write(t, "b.py", "def b():\n    return 1\n")
+	write(t, baselinePath, "{\"languages\":[\"python\"],\"files\":{\"include\":[\"*.py\"]}}\n")
+	if err := runBaseline(); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(candidatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Baseline
+	if err := json.Unmarshal(src, &c); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.Languages, ","); got != "python" {
+		t.Fatalf("candidate languages %q, want python", got)
+	}
+	if id := pythonShellCap(&c); id != "" {
+		t.Fatalf("candidate holds a size value for a Python or shell file: %s", id)
+	}
+}
+
+func pythonShellCap(b *Baseline) string {
+	for _, metrics := range b.Caps {
+		for _, caps := range metrics {
+			for id := range caps {
+				if strings.Contains(id, ".py") || strings.Contains(id, ".sh") {
+					return id
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // bigTSX is a component whose complexity (1 + 20 branches, 10 of them inside JSX) is over every limit.
 var bigTSX = "export function Big({ a }: { a: number[] }) {\n  return (\n    <div>\n" +
 	strings.Repeat("      {a[0] && <b>{a[1] ? 1 : 2}</b>}\n", 10) +
