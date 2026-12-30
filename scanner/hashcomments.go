@@ -76,7 +76,7 @@ func scriptFiles(r *Rules) ([]string, error) {
 		if r.excluded(p) {
 			continue
 		}
-		if _, err := os.Stat(p); err != nil {
+		if info, err := os.Stat(p); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
 		if scriptLanguageOf(p) != "" || path.Ext(p) == "" {

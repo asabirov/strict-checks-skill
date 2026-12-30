@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -120,6 +121,28 @@ func TestScriptFiles(t *testing.T) {
 		if strings.Contains(got, ","+bad+",") {
 			t.Errorf("scriptFiles wrongly includes %s: %s", bad, got)
 		}
+	}
+}
+
+func TestScriptFilesReadsLinksToFilesOnly(t *testing.T) {
+	t.Chdir(t.TempDir())
+	git(t, "init", "-q")
+	if err := os.Mkdir("real", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	write(t, "real/run", "#!/bin/sh\necho hi\n")
+	for link, target := range map[string]string{"skills": "real", "tool": "real/run", "lib.sh": "real"} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, "add", "-A")
+	files, err := scriptFiles(&defaultBaseline().Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files, ","); got != "real/run,tool" {
+		t.Errorf("scriptFiles = %s, want real/run,tool", got)
 	}
 }
 
