@@ -8,8 +8,8 @@
 
 ### Added
 
-- **Python and shell in the comment check.** The smell check now also refuses a new Python or shell comment that only says what the code does, in every repository with a `.smells.json`. ([issue](https://github.com/asabirov/strict-checks-skill/issues/65), [PR](https://github.com/asabirov/strict-checks-skill/pull/66))
-  A Python docstring counts as a comment, except on a function that a command-line or tool decorator registers. To keep a comment, start it with `Why: ` and give the reason. The size limits do not change, so you do not need to measure your baseline again.
+- **Python and shell in the comment check.** The smell check now also applies its comment rule to new and changed lines of Python and shell files, in every repository with a `.smells.json`. ([issue](https://github.com/asabirov/strict-checks-skill/issues/65), [PR](https://github.com/asabirov/strict-checks-skill/pull/66))
+  To keep a comment, write it as one line that starts with `Why: `, gives the reason and holds no issue number. Lines that a tool reads, such as a shebang or a lint directive, also pass. A Python docstring counts as a comment, with two exceptions: the docstring of a module that uses `__doc__`, and the docstring of a function that a command-line or tool decorator registers. See [the complete rule](https://github.com/asabirov/strict-checks-skill/blob/main/references/smell-check.md#the-rules-the-check-enforces). The size limits do not change, so you do not need to measure your baseline again.
 
 ### Changed
 
