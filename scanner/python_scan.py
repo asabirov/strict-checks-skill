@@ -33,7 +33,12 @@ def tool_decorated(node):
 
 
 def uses_module_doc(tree):
-    return any(isinstance(n, ast.Name) and n.id == "__doc__" for n in ast.walk(tree))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == "__doc__":
+            return True
+        if isinstance(node, ast.Attribute) and node.attr == "__doc__":
+            return True
+    return False
 
 
 def scan(data):

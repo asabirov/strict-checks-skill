@@ -259,6 +259,11 @@ func TestPythonDocExemption(t *testing.T) {
 			src:  "(\n 'Doc.'\n)\nprint(__doc__)\n",
 			want: map[int][]string{},
 		},
+		{
+			name: "an attribute __doc__ exempts the module docstring",
+			src:  "\"\"\"Module help.\"\"\"\n\nimport sys\n\nprint(sys.modules[__name__].__doc__)\n",
+			want: map[int][]string{},
+		},
 	})
 }
 
@@ -395,6 +400,8 @@ func TestShellBlocks(t *testing.T) {
 		{name: "a backslash-newline inside double quotes", src: "echo \"a\\\nb\"\n# real\n", want: map[int][]string{3: {"# real"}}},
 		{name: "a case pattern inside a command substitution", src: "x=\"$(case x in x) echo ok;; esac\n# inner\n)\"\n# real\n", want: map[int][]string{2: {"# inner"}, 4: {"# real"}}},
 		{name: "an inline comment after a closing quote", src: "echo \"a\nb\" # inline\n# real\n", want: map[int][]string{3: {"# real"}}},
+		{name: "a space between parentheses keeps two subshells", src: "( (cat) >&-) 5<&0\n# real\n", want: map[int][]string{2: {"# real"}}},
+		{name: "an unfinished heredoc holds its hash lines as text", src: "cat <<EOF\n# not a comment\n", want: map[int][]string{}},
 	})
 }
 
@@ -402,6 +409,8 @@ func TestShellParseErrors(t *testing.T) {
 	for _, c := range []blockCase{
 		{name: "an unfinished double quote", src: "echo \"unfinished\n"},
 		{name: "an unfinished quote in a heredoc delimiter", src: "cat <<'EOF\nbody\nEOF\n"},
+		{name: "a double parenthesis that is two nested subshells", src: "((gzip -cdfq -- \"$f\" 4>&-; echo $? >&4) 3>&-) 5<&0\n# real\n"},
+		{name: "a nested subshell after a pipe", src: "echo | ((cat) >&-) 5<&0\n# real\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if _, err := shellBlocks(c.src); err == nil || !strings.Contains(err.Error(), "1:") {
@@ -574,6 +583,16 @@ func TestScanMeasuredRejectsEmptyLanguages(t *testing.T) {
 	b.Languages = []string{python, shell}
 	if _, err := scanMeasured(b); err != nil {
 		t.Fatalf("a python and shell list failed: %v", err)
+	}
+	b.Languages = []string{"cobol"}
+	if _, err := scanMeasured(b); err == nil {
+		t.Fatal("an unknown language passed")
+	} else {
+		for _, want := range []string{"cobol", golang, typescript, python, shell} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("an unknown language error %q lacks %q", err, want)
+			}
+		}
 	}
 }
 

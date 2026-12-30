@@ -119,6 +119,12 @@ func scanMeasured(b *Baseline) (*Scan, error) {
 	if len(b.Languages) == 0 {
 		return nil, fmt.Errorf("%s lists no languages; add \"languages\": [\"go\"] or similar", baselinePath)
 	}
+	accepted := []string{golang, python, shell, typescript}
+	for _, l := range b.Languages {
+		if !slices.Contains(accepted, l) {
+			return nil, fmt.Errorf("%s lists the language %q, but this skill accepts only %s", baselinePath, l, strings.Join(accepted, ", "))
+		}
+	}
 	langs := slices.DeleteFunc(slices.Clone(b.Languages), func(l string) bool {
 		return l == python || l == shell
 	})
